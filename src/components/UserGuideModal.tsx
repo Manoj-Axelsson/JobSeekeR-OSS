@@ -273,11 +273,13 @@ export function UserGuideModal({ isOpen, onClose, onOpenOnboarding }: UserGuideM
               🔒 Privacy &amp; Data Ownership Architecture
             </h3>
             <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-400/40 space-y-3">
-              <h4 className="font-extrabold text-amber-200">Local-First Device Storage (SQLite)</h4>
+              <h4 className="font-extrabold text-amber-200">
+                Dedicated Account Storage (PostgreSQL)
+              </h4>
               <p className="text-amber-100/80 text-xs">
                 Your career data, uploaded CVs, match scores, and application histories are stored
-                locally on your device in an embedded SQLite database (`prisma/dev.db`). No personal
-                career data is sent to external servers or sold to data brokers.
+                securely in your dedicated PostgreSQL account. No personal career data is sent to
+                third-party tracking servers or sold to data brokers.
               </p>
               <h4 className="font-extrabold text-amber-200">User Data Ownership</h4>
               <p className="text-amber-100/80 text-xs">

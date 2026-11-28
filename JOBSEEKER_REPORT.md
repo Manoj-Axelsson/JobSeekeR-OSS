@@ -14,19 +14,18 @@ The platform combines external job ingestion, normalized opportunity data, candi
 
 ## 2. Current Technology Stack
 
-| Layer                         | Current technology         |
-| ----------------------------- | -------------------------- |
-| Web framework                 | Next.js 16 App Router      |
-| UI                            | React 19                   |
-| Language                      | TypeScript                 |
-| ORM                           | Prisma 6                   |
-| Cloud web database            | PostgreSQL                 |
-| Local/desktop database option | SQLite                     |
-| Styling                       | Tailwind CSS               |
-| Deployment                    | Vercel                     |
-| Primary job source            | Arbetsförmedlingen JobTech |
+| Layer              | Current technology              |
+| ------------------ | ------------------------------- |
+| Web framework      | Next.js 16 App Router           |
+| UI                 | React 19                        |
+| Language           | TypeScript                      |
+| ORM                | Prisma 6                        |
+| Database           | PostgreSQL (sole active engine) |
+| Styling            | Tailwind CSS                    |
+| Deployment         | Vercel                          |
+| Primary job source | Arbetsförmedlingen JobTech      |
 
-The current Prisma schema is PostgreSQL-backed. SQLite remains a deployment option for local-first desktop architecture rather than the production web database.
+PostgreSQL is the sole supported active database architecture. SQLite has been retired from active application execution, development workflows, testing, and CI.
 
 ## 3. Current Domain Architecture
 

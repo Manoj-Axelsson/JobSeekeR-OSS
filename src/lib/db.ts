@@ -5,15 +5,16 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 function getDatabaseUrl(): string {
-  let url = process.env.DATABASE_URL || process.env.PROD_DATABASE_URL || process.env.POSTGRES_URL;
+  let url =
+    process.env.DATABASE_URL ||
+    process.env.PROD_DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.LOCAL_DATABASE_URL;
 
   if (!url) {
-    const isProduction = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
-    if (isProduction) {
-      throw new Error("FATAL: DATABASE_URL environment variable is required in production mode.");
-    }
-    // Fallback for local development if DATABASE_URL not set
-    url = process.env.LOCAL_DATABASE_URL || "file:./prisma/dev.db";
+    throw new Error(
+      "FATAL: PostgreSQL DATABASE_URL environment variable is required. SQLite has been retired from active use."
+    );
   }
 
   // Ensure PostgreSQL connections have adequate connect_timeout and strip parameters incompatible with Prisma Engine
@@ -25,6 +26,10 @@ function getDatabaseUrl(): string {
       const separator = url.includes("?") ? "&" : "?";
       url = `${url}${separator}connect_timeout=30`;
     }
+  } else {
+    throw new Error(
+      "FATAL: Invalid database protocol. PostgreSQL is the sole supported active database engine."
+    );
   }
 
   return url;

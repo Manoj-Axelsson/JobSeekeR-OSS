@@ -184,12 +184,11 @@ export function SettingsPanel({
       {settingsSection === "privacy" && (
         <div className="p-5 rounded-2xl bg-slate-900/80 border border-amber-500/30 text-amber-100 space-y-4">
           <h3 className="font-black text-amber-300 text-base">
-            Local-First SQLite Storage &amp; Data Backup
+            Cloud Account Storage &amp; Data Backup
           </h3>
           <p className="text-xs text-amber-100/80 leading-relaxed">
-            All career data is stored locally on your device in an embedded SQLite database
-            (`prisma/dev.db`). No telemetry or personal information is transmitted to external
-            tracking servers.
+            All career data is securely partitioned in your dedicated PostgreSQL account. No
+            telemetry or personal information is transmitted to third-party ad trackers.
           </p>
           <button
             onClick={() => {
@@ -231,8 +230,7 @@ export function SettingsPanel({
             <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-500/30 sm:col-span-2">
               <p className="font-extrabold text-amber-300">Developer Diagnostics</p>
               <p className="text-amber-100/80 mt-0.5">
-                Database: SQLite (`prisma/dev.db`) • API: Arbetsförmedlingen JobTech Open Source
-                Scanner
+                Database: PostgreSQL (Active) • API: Arbetsförmedlingen JobTech Open Source Scanner
               </p>
             </div>
           </div>

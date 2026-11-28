@@ -2,7 +2,7 @@
 
 - **Target:** Desktop packaging via Tauri v2 for macOS, Windows and Linux.
 - **Assessment Date:** 2026-08-02
-- **Status:** Assessment only; no native desktop implementation is claimed by this document.
+- **Status:** Historical assessment only (archived 2026-08-02). Active application runtime, local development, testing, and CI have permanently retired SQLite and standardized on PostgreSQL ([ADR-001](architecture/ADR-001-local-first-architecture.md), [ADR-002](adr/ADR-002-production-persistence-and-account-ownership.md), [ADR-005](architecture/ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation.md)); no native desktop implementation or SQLite runtime support is claimed.
 
 ## Architectural Position
 

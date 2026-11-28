@@ -11,9 +11,7 @@ JobSeekeR™ is an open-source Career Intelligence Platform for job discovery, c
 5. Run `npx prisma db push`.
 6. Start with `npm run dev`.
 
-The current checked-in Prisma schema is PostgreSQL-backed. Older documentation describing `prisma/dev.db` as the universal application database is historical and should not be followed for the current web schema.
-
-The SQLite local-first path remains a future/explicit desktop architecture option; it is not the database provider of the current checked-in web schema.
+PostgreSQL is the sole supported active database technology for JobSeekeR™. SQLite has been retired from active application execution, development workflows, tests, and CI. Older documentation describing `prisma/dev.db` as an active application database is historical.
 
 ## Current Platform Capabilities
 
@@ -30,7 +28,7 @@ The SQLite local-first path remains a future/explicit desktop architecture optio
 
 ## Desktop Direction
 
-SQLite remains a local-first desktop option, subject to the desktop packaging architecture. Tauri readiness is documented separately; this guide does not imply that a native desktop package is currently released.
+Tauri readiness is documented separately; this guide does not imply that a native desktop package is currently released. Active persistence across all environments uses PostgreSQL.
 
 ## Verification
 
