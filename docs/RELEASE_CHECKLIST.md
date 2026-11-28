@@ -2,6 +2,19 @@
 
 This is the current release-verification record. Older v1.0 checklist claims are historical and are not current release status.
 
+## Pre-Release Verification Checkpoint — November 28, 2026 (`feat/dynamic-user-config-and-pivot`)
+
+- **Prisma Schema & Client (`v6.19.3`):** `npx prisma validate && npx prisma generate` passed.
+- **Offline Unit Test Suite (`vitest v4.1.12`):** `npm test` — **53 test files passed (53); 300 tests passed (300); 0 failed** (`user_config_pivot.test.ts` 6/6, `cvPivotEngine.test.ts` 2/2, `identity.test.ts` 12/12; excludes the 4 PostgreSQL integration/deduplication files per `package.json`, where `postgresql_integration.test.ts` now contains 5 integration tests including Test 5 for `SearchTerritory` ownership, `SearchProfile.isActive`, and transactional career-pivot isolation).
+- **TypeScript & Production Build:** `npx tsc --noEmit` (0 errors under `@types/node@^24`) and `npm run build` (`Next.js 16.4.6 --webpack`) passed cleanly.
+- **Security Audit (`npm audit`):** Zero Critical or Moderate advisories and zero production runtime `next` advisories remaining; `4` dev-CLI High advisories remain in `prisma@6.19.3` (`@prisma/config`).
+- **Pending Verification Gates (Required Before Live Vercel Release):**
+  - [x] Docker PostgreSQL integration rehearsal (`scripts/docker_gate3_runner.sh` / `npm run test:integration`) PASSED on 2026-11-28 against disposable `127.0.0.1:15433/jobseeker_ci` (`8/8` migrations deployed including `20261128000000_add_territory_ownership_and_profile_active`; `[INTEGRATION GATE PASSED] All required suites verified.` across `postgresql_integration.test.ts`, `deduplication.test.ts`, `job_ad_source.test.ts`, and `user_session_postgresql_integration.test.ts`; clean teardown verified).
+  - [ ] GitHub Issue & PR created on `feat/dynamic-user-config-and-pivot` with GitHub Actions CI green on Node 24 + PostgreSQL 16.
+  - [ ] Vercel Preview smoke test (isolated dual accounts, JSON config import/export, CV pivot, and real `.pdf` upload extraction).
+  - [ ] Neon production snapshot taken, `npx prisma migrate deploy` executed on production PostgreSQL, fallback Git tag created on `main`, and live post-deploy check recorded.
+- **Rollback Readiness:** Migration `20261128000000_add_territory_ownership_and_profile_active` is strictly additive (`SearchTerritory.userAccountId` nullable, `SearchProfile.isActive` defaults `true`), allowing instant Vercel deployment rollback without schema breakage.
+
 ## Implementation Verification Baseline — September 6, 2026
 
 The Phase 5 implementation baseline at commit `7afefa2` was verified with:

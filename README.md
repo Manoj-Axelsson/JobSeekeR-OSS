@@ -20,7 +20,7 @@ JobSeekeR™ OSS is an open-source Career Intelligence Platform designed to help
 
 The platform combines job ingestion, canonical vacancy identity and deduplication, candidate/account ownership, document parsing, competency and opportunity intelligence, application tracking, and explainable decision support.
 
-The project currently supports a **PostgreSQL-backed authenticated web deployment** and retains a **SQLite local-development/desktop path as an architectural option**. These deployment modes are intentionally distinguished rather than treated as the same persistence model.
+The project uses **PostgreSQL** as the sole supported active database engine across local development, testing, CI, and authenticated cloud deployment (SQLite has been formally retired from all active workflows).
 
 Sweden's official **Arbetsförmedlingen JobTech API** remains the primary job-data integration, with the architecture prepared for future Nordic expansion.
 
@@ -33,7 +33,9 @@ Sweden's official **Arbetsförmedlingen JobTech API** remains the primary job-da
 - 🧭 Primary vs. Discovery search/feed separation
 - 📄 CV and certificate document parsing
 - 🧬 Canonical job identity and cross-source deduplication
-- 👤 Account-scoped job and application ownership
+- 👤 Account-scoped job, profile, search-territory, document, and application ownership
+- 📁 Portable per-user configuration export & import (`jobseeker-config.v1.json`) with zero hardcoded profession defaults
+- 🔄 Complete career-pivot profile replacement & non-fabricating CV Pivot Converter (evidence-grounded, user-entered qualifications and tools)
 - 📋 Application tracking
 - 📈 Labour-market and salary intelligence
 - 🧠 Evidence-first positioning, coaching and decision support
@@ -68,17 +70,17 @@ Recommendations are intended to be evidence-first and explainable; the system mu
 
 JobSeekeR uses deployment-specific persistence:
 
-- **Cloud Web:** PostgreSQL, with authenticated `UserAccount` ownership boundaries.
-- **Local / Desktop Direction:** SQLite remains a local-first architectural option; the current checked-in Prisma schema is PostgreSQL and is not itself a SQLite desktop schema.
+- **Active Database Architecture:** PostgreSQL is the sole supported active database engine across all environments (local development, testing, CI, and cloud deployment), with authenticated `UserAccount` ownership boundaries. SQLite has been retired from active workflows.
 - **ORM:** Prisma.
 
 The production web architecture does **not** fall back to an ephemeral local database when PostgreSQL is unavailable. Production database configuration is an explicit deployment contract.
 
 See:
 
-- [ADR-001 — Local-First Architecture](docs/architecture/ADR-001-local-first-architecture.md)
+- [ADR-001 — Local-First Architecture (Retired)](docs/architecture/ADR-001-local-first-architecture.md)
 - [ADR-002 — Production Persistence & Account Ownership](docs/adr/ADR-002-production-persistence-and-account-ownership.md)
 - [ADR-004 — Career, Search & Territory Domain Model](docs/architecture/ADR-004-decoupled-career-search-and-territory-domain-model.md)
+- [ADR-005 — Dynamic Per-User Configuration, Career Pivot & Tenant Isolation](docs/architecture/ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation.md)
 
 ---
 
@@ -101,22 +103,23 @@ For milestone-specific evidence, see [Phase 5 Gate 3](docs/milestones/phase-5-ga
 
 # 🏗️ Technology Stack
 
-| Layer                 | Technology                                             |
-| --------------------- | ------------------------------------------------------ |
-| Frontend              | Next.js + React                                        |
-| Language              | TypeScript                                             |
-| Database / ORM        | PostgreSQL + Prisma                                    |
-| Local database option | SQLite architectural path for local/desktop deployment |
-| Styling               | Tailwind CSS                                           |
-| Authentication        | Local/session-derived account authentication           |
-| Deployment            | Vercel                                                 |
-| Primary data source   | Arbetsförmedlingen JobTech API                         |
+| Layer               | Technology                                        |
+| ------------------- | ------------------------------------------------- |
+| Runtime             | Node.js 24 LTS (`engines.node: 24.x`)             |
+| Frontend            | Next.js + React                                   |
+| Language            | TypeScript                                        |
+| Database / ORM      | PostgreSQL + Prisma (sole active database engine) |
+| Styling             | Tailwind CSS                                      |
+| Authentication      | Local/session-derived account authentication      |
+| Deployment          | Vercel                                            |
+| Primary data source | Arbetsförmedlingen JobTech API                    |
 
 ---
 
 # 📁 Documentation
 
 - 🏛️ [Architecture Decision Records](docs/architecture/README.md)
+- 🧭 [ADR-005 — Dynamic User Config, Career Pivot & Tenant Isolation](docs/architecture/ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation.md)
 - 🧠 [Intelligence Subsystems Guide](docs/INTELLIGENCE_SUBSYSTEMS.md)
 - 🧪 [Phase 5 Gate 3 — Canonical Identity](docs/milestones/phase-5-gate-3-canonical-identity.md)
 - 🔧 [Production Persistence Repair & Acceptance Record](docs/verification/PRODUCTION-PERSISTENCE-REPAIR-ACCEPTED.md)
