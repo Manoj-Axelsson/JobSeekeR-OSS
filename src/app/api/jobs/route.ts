@@ -23,11 +23,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search");
 
     const where: Prisma.JobAdWhereInput = {
-      OR: [
-        { userAccountId: user.id },
-        { userAccount: { email: user.email } },
-        { userAccountId: null },
-      ],
+      OR: [{ userAccountId: user.id }, { userAccount: { email: user.email } }],
     };
 
     if (status && status !== "ALL") where.status = status;
@@ -92,7 +88,7 @@ export async function PATCH(request: Request) {
     const { id, status, notes } = body;
 
     const existingJob = await db.jobAd.findFirst({
-      where: { id, OR: [{ userAccountId: user.id }, { userAccountId: null }] },
+      where: { id, OR: [{ userAccountId: user.id }] },
     });
 
     if (!existingJob) {
@@ -120,17 +116,23 @@ export async function PATCH(request: Request) {
       const now = new Date();
       const monthlyTag = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
       const existingApp = await db.application.findFirst({
-        where: { jobId: existingJob.id, OR: [{ userAccountId: user.id }, { userAccountId: null }] },
+        where: { jobId: existingJob.id, userAccountId: user.id },
       });
 
       if (!existingApp) {
+        const latestCv = db.userDocument?.findFirst
+          ? await db.userDocument.findFirst({
+              where: { userAccountId: user.id, fileType: { in: ["PIVOT_CV", "CV"] } },
+              orderBy: { uploadedAt: "desc" },
+            })
+          : null;
         await db.application.create({
           data: {
             userAccountId: user.id,
             jobId: existingJob.id,
             status: "APPLIED",
             appliedAt: now,
-            resumeVersion: "JobseekeR Candidate CV",
+            resumeVersion: latestCv?.filename || "Primary CV",
             notes: notes || "Applied via job portal",
             monthlyTag,
           },
@@ -148,7 +150,7 @@ export async function PATCH(request: Request) {
       }
     } else if (status === "NEW" || status === "SAVED") {
       await db.application.deleteMany({
-        where: { jobId: existingJob.id, OR: [{ userAccountId: user.id }, { userAccountId: null }] },
+        where: { jobId: existingJob.id, userAccountId: user.id },
       });
     }
 
@@ -173,7 +175,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: "Job ID required" }, { status: 400 });
 
     const existingJob = await db.jobAd.findFirst({
-      where: { id, OR: [{ userAccountId: user.id }, { userAccountId: null }] },
+      where: { id, OR: [{ userAccountId: user.id }] },
     });
 
     if (!existingJob)

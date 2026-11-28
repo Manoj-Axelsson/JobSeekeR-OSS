@@ -83,11 +83,81 @@ export async function POST(req: Request) {
       }
     }
 
-    const profile = await db.userProfile.findFirst({
-      where: { userAccountId: user.id },
-    });
+    const [profile, careerProfile, primarySearchProfile, latestCv] = await Promise.all([
+      db.userProfile.findFirst({ where: { userAccountId: user.id } }),
+      db.careerProfile.findFirst({ where: { userAccountId: user.id } }),
+      db.searchProfile.findFirst({
+        where: { userAccountId: user.id, isActive: true },
+        orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+        include: { territory: true },
+      }),
+      db.userDocument?.findFirst
+        ? db.userDocument.findFirst({
+            where: { userAccountId: user.id, fileType: { in: ["PIVOT_CV", "CV"] } },
+            orderBy: { uploadedAt: "desc" },
+          })
+        : Promise.resolve(null),
+    ]);
 
-    // Calculate Match Score using Opportunity Assessment Framework
+    const parseList = (raw: string | null | undefined): string[] => {
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+        }
+        if (parsed && typeof parsed === "object") {
+          return (Object.values(parsed).flat() as unknown[]).filter(
+            (item): item is string => typeof item === "string" && item.trim().length > 0
+          );
+        }
+      } catch {}
+      return [];
+    };
+
+    const userSkills = Array.from(
+      new Set([...parseList(careerProfile?.skills), ...parseList(profile?.skills)])
+    );
+    const userQualifications = parseList(careerProfile?.qualifications);
+    const targetRoles = Array.from(
+      new Set([
+        ...parseList(primarySearchProfile?.targetOccupations),
+        ...parseList(profile?.targetRoles),
+      ])
+    );
+    const userLanguages = (profile?.languages || "")
+      .split(",")
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const preferences = primarySearchProfile
+      ? {
+          mustHave: parseList(primarySearchProfile.mustHave),
+          prefer: parseList(primarySearchProfile.prefer),
+          niceToHave: parseList(primarySearchProfile.niceToHave),
+          exclude: parseList(primarySearchProfile.exclude),
+          explore: parseList(primarySearchProfile.explore),
+          targetOccupations: targetRoles,
+        }
+      : undefined;
+
+    const territory = primarySearchProfile?.territory
+      ? {
+          countries: parseList(primarySearchProfile.territory.countries),
+          regions: parseList(primarySearchProfile.territory.regions),
+          municipalities: parseList(primarySearchProfile.territory.municipalities),
+          cities: parseList(primarySearchProfile.territory.cities),
+          remotePolicy:
+            (primarySearchProfile.territory.remotePolicy as "REQUIRED" | "ALLOWED" | "NO_REMOTE") ||
+            "ALLOWED",
+          discoveryPolicy:
+            (primarySearchProfile.territory.discoveryPolicy as
+              | "SHOW_SEPARATELY"
+              | "STRICT_LOCAL_ONLY") || "SHOW_SEPARATELY",
+        }
+      : undefined;
+
+    // Calculate Match Score using the authenticated user's configured profile and preferences
     const match = evaluateOpportunityAssessment(
       {
         id: `import-${Date.now()}`,
@@ -97,9 +167,18 @@ export async function POST(req: Request) {
         description,
       },
       {
-        name: profile?.name || "Candidate",
-        headline: profile?.headline || "Professional",
-        skills: ["React", "TypeScript", "Systems Engineering"],
+        name: profile?.name || user.name || "Candidate",
+        headline: careerProfile?.headline || profile?.headline || "",
+        languages: userLanguages,
+        skills: userSkills,
+        qualifications: userQualifications,
+        targetRoles,
+        preferredLocations: territory?.cities || [],
+        targetIndustries: primarySearchProfile
+          ? parseList(primarySearchProfile.targetIndustries)
+          : undefined,
+        preferences,
+        territory,
       }
     );
 
@@ -125,7 +204,7 @@ export async function POST(req: Request) {
       const now = new Date();
       const monthlyTag = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
       const existingApp = await db.application.findFirst({
-        where: { jobId: saved.id, OR: [{ userAccountId: user.id }, { userAccountId: null }] },
+        where: { jobId: saved.id, userAccountId: user.id },
       });
       if (!existingApp) {
         await db.application.create({
@@ -134,7 +213,7 @@ export async function POST(req: Request) {
             jobId: saved.id,
             status: "APPLIED",
             appliedAt: now,
-            resumeVersion: "JobseekeR Candidate CV",
+            resumeVersion: latestCv?.filename || "Primary CV",
             notes: notes || "Applied via direct URL import",
             monthlyTag,
           },

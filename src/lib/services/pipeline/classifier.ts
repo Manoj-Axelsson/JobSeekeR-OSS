@@ -124,8 +124,7 @@ export function classifyOccupation(title: string, description: string = ""): Occ
   // Fallback if no specific category matched
   if (candidates.length === 0) {
     candidates.push({
-      title: title || "General Engineering Vacancy",
-      ssykCode: "2149",
+      title: title || "Vacancy",
       confidence: 0.5,
     });
   }

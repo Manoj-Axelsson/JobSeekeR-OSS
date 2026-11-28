@@ -74,7 +74,7 @@ export function generateCandidatePositioning(
 
   if (strongestEvidence.length === 0) {
     strongestEvidence.push({
-      competency: candidate.headline,
+      competency: candidate.headline || candidate.targetRoles[0] || "Candidate Profile",
       evidenceText: "Verified candidate career profile competencies.",
       strength: "HIGH",
     });
@@ -83,7 +83,7 @@ export function generateCandidatePositioning(
   // 2. Identify Potential Concern with Explicit Confidence Level
   let potentialConcern: PositioningConcern | null = null;
   let howToAddressConcern =
-    "Emphasize core technical capability match and engineering adaptability.";
+    "Emphasize your verified core capabilities, relevant tools, and adaptable background.";
 
   if (assessment.match.missingRequirements.length > 0) {
     const mainMissing = assessment.match.missingRequirements[0];
@@ -102,7 +102,7 @@ export function generateCandidatePositioning(
         riskLevel: "MEDIUM",
         confidenceLevel: "HIGH", // High confidence concern because direct evidence is absent
       };
-      howToAddressConcern = `Position your core strengths in ${assessment.match.matchedRequirements.slice(0, 2).join(", ")} while demonstrating fast learning velocity.`;
+      howToAddressConcern = `Position your core strengths in ${assessment.match.matchedRequirements.slice(0, 2).join(", ") || candidate.headline || "your profile"} while clearly addressing how you handle ${mainMissing}.`;
     }
   }
 
@@ -112,9 +112,13 @@ export function generateCandidatePositioning(
   );
 
   // 4. Evidence-Driven Cover Letter Hook (Facts & Reasoning, NO generic prose)
-  const primaryCompetency = strongestEvidence[0]?.competency || "Software & Systems Engineering";
+  const primaryCompetency =
+    strongestEvidence[0]?.competency ||
+    candidate.headline ||
+    candidate.targetRoles[0] ||
+    "relevant profile background";
   const coverLetterHook: EvidenceDrivenCoverLetterHook = {
-    theme: `Bridging ${primaryCompetency} with production engineering goals at ${jobAd.company}`,
+    theme: `Bridging ${primaryCompetency} with ${jobAd.title} requirements at ${jobAd.company}`,
     supportingEvidence: strongestEvidence.map((e) => `${e.competency}: ${e.evidenceText}`),
   };
 

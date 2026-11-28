@@ -26,6 +26,12 @@ export interface CandidateEvidenceModel {
   languages: string[];
   targetRoles: string[];
   preferredLocations: string[];
+  qualifications: string[];
+  preferredKeywords: string[];
+  mustHaveKeywords: string[];
+  niceToHaveKeywords: string[];
+  excludedKeywords: string[];
+  targetIndustries: string[];
   workingModelPreference?: "REMOTE" | "HYBRID" | "ON_SITE";
   capabilities: Map<string, CapabilityEvidence>;
 }
@@ -55,74 +61,73 @@ export function createCandidateEvidenceModel(rawProfile: {
   citizenships?: string[];
   languages?: string[];
   skills?: string[];
+  qualifications?: string[];
   targetRoles?: string[];
   preferredLocations?: string[];
+  preferredKeywords?: string[];
+  mustHaveKeywords?: string[];
+  niceToHaveKeywords?: string[];
+  excludedKeywords?: string[];
+  targetIndustries?: string[];
   workingModelPreference?: "REMOTE" | "HYBRID" | "ON_SITE";
   experience?: Array<{ title: string; company?: string; description?: string }>;
   certifications?: string[];
+  capabilities?: Map<string, CapabilityEvidence>;
 }): CandidateEvidenceModel {
   const capabilities = new Map<string, CapabilityEvidence>();
 
-  const name = rawProfile.name || "Manoj John Axelsson";
-  const headline = rawProfile.headline || "Software & Systems Engineer";
+  const name = rawProfile.name || "Candidate";
+  const headline = rawProfile.headline || "";
   const primaryCitizenship = rawProfile.citizenship || "SE";
   const citizenships = rawProfile.citizenships || [primaryCitizenship];
   const hasWorkAuthorization = true;
-  const languages = rawProfile.languages || ["Swedish", "English", "Malayalam"];
-  const targetRoles = rawProfile.targetRoles || [
-    "Fullstack Developer",
-    "Systems Engineer",
-    "Production Developer",
-  ];
-  const preferredLocations = rawProfile.preferredLocations || [
-    "Stockholm",
-    "Linköping",
-    "Norrköping",
-    "Göteborg",
-    "Sweden",
-    "Remote",
-  ];
+  const languages = rawProfile.languages || [];
+  const targetRoles = rawProfile.targetRoles || [];
+  const preferredLocations =
+    rawProfile.preferredLocations && rawProfile.preferredLocations.length > 0
+      ? rawProfile.preferredLocations
+      : ["Sweden"];
 
-  const explicitSkills = rawProfile.skills || [
-    "React",
-    "TypeScript",
-    "Next.js",
-    "Node.js",
-    "Express",
-    "PostgreSQL",
-    "SQL",
-    "REST APIs",
-    "Git",
-    "GitHub",
-    "Tailwind CSS",
-    "Systems Engineering",
-    "Software Architecture",
-    "Requirements Engineering",
-    "Validation & Verification",
-    "PLM",
-    "Six Sigma Green Belt",
-    "DMAIC",
-    "FMEA",
-    "Poka-Yoke",
-    "Root Cause Analysis",
-    "Quality Assurance",
-    "Process Optimization",
-    "Manufacturing Engineering",
-    "Production Development",
-    "Lean Manufacturing",
-    "Automation",
-    "CAD/CAM",
+  const preExistingCapabilities =
+    rawProfile.capabilities instanceof Map
+      ? Array.from(rawProfile.capabilities.values())
+          .filter((ev) => !ev.isTransferable)
+          .map((ev) => ev.capability)
+      : [];
+
+  const explicitSkills =
+    rawProfile.skills !== undefined ? rawProfile.skills : preExistingCapabilities;
+  const userQualifications = [
+    ...(rawProfile.qualifications || []),
+    ...(rawProfile.certifications || []),
   ];
 
   for (const skill of explicitSkills) {
-    const sKey = skill.toLowerCase();
+    const trimmed = skill.trim();
+    if (!trimmed) continue;
+    const sKey = trimmed.toLowerCase();
     capabilities.set(sKey, {
-      capability: skill,
-      category: classifyCategory(skill),
-      demonstratedIn: ["Verified Profile Competency", "Engineering Practice"],
+      capability: trimmed,
+      category: classifyCategory(trimmed),
+      demonstratedIn: ["Verified Profile Competency"],
       strength: "HIGH",
       source: "CV_EXPERIENCE",
     });
+  }
+
+  for (const qual of userQualifications) {
+    const trimmed = qual.trim();
+    if (!trimmed) continue;
+    const qKey = trimmed.toLowerCase();
+    if (!capabilities.has(qKey)) {
+      capabilities.set(qKey, {
+        capability: trimmed,
+        category: "GENERAL",
+        demonstratedIn: ["User-Entered Qualification"],
+        strength: "HIGH",
+        source: "CERTIFICATION",
+      });
+    }
   }
 
   if (rawProfile.experience && rawProfile.experience.length > 0) {
@@ -168,7 +173,13 @@ export function createCandidateEvidenceModel(rawProfile: {
     languages,
     targetRoles,
     preferredLocations,
-    workingModelPreference: rawProfile.workingModelPreference || "HYBRID",
+    qualifications: Array.from(new Set(userQualifications)),
+    preferredKeywords: rawProfile.preferredKeywords || [],
+    mustHaveKeywords: rawProfile.mustHaveKeywords || [],
+    niceToHaveKeywords: rawProfile.niceToHaveKeywords || [],
+    excludedKeywords: rawProfile.excludedKeywords || [],
+    targetIndustries: rawProfile.targetIndustries || [],
+    workingModelPreference: rawProfile.workingModelPreference,
     capabilities,
   };
 }

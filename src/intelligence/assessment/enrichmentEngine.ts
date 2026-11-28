@@ -64,7 +64,11 @@ export function enrichOpportunity(
     company?: string;
   },
   jobReqs: StructuredJobRequirementModel,
-  assessment: OpportunityAssessment
+  assessment: OpportunityAssessment,
+  context?: {
+    targetIndustries?: string[];
+    occupationLabel?: string;
+  }
 ): JobEnrichment | null {
   // Post-Qualification Guardrail: Only enrich surviving Primary or Discovery opportunities
   if (assessment.recommendation.type === "SUPPRESS") {
@@ -80,7 +84,8 @@ export function enrichOpportunity(
   const workingModel = jobReqs.workingModel;
 
   const descLower = jobAd.description.toLowerCase();
-  let domain = "General Engineering";
+  const titleLower = jobAd.title.toLowerCase();
+  let domain = context?.occupationLabel || context?.targetIndustries?.[0] || "General";
   if (
     descLower.includes("software") ||
     descLower.includes("fullstack") ||
@@ -97,6 +102,26 @@ export function enrichOpportunity(
     domain = "Quality & Process Improvement";
   } else if (descLower.includes("manufacturing") || descLower.includes("production")) {
     domain = "Industrial Production";
+  } else if (
+    titleLower.includes("ställning") ||
+    descLower.includes("ställning") ||
+    descLower.includes("scaffold") ||
+    descLower.includes("bygg")
+  ) {
+    domain = "Construction & Scaffolding";
+  } else if (
+    descLower.includes("kirurg") ||
+    descLower.includes("surgeon") ||
+    descLower.includes("vård") ||
+    descLower.includes("medicinsk")
+  ) {
+    domain = "Healthcare & Medical";
+  } else if (
+    descLower.includes("mekaniker") ||
+    descLower.includes("mechanic") ||
+    descLower.includes("fordon")
+  ) {
+    domain = "Automotive & Mechanics";
   }
 
   const deterministic: DeterministicEnrichment = {

@@ -2,8 +2,8 @@ import { db } from "@/lib/db";
 
 /**
  * Migration & Initialization Helper:
- * Safely maps existing single UserProfile into V2 CareerProfile, SearchProfile, and SearchTerritory.
- * Preserves 100% of existing candidate history and applications.
+ * Safely initializes user-scoped V2 CareerProfile, SearchProfile, and SearchTerritory
+ * without seeding any hardcoded profession, skills, qualifications, or local city assumptions.
  */
 export async function ensureV2ProfilesExist(userAccountId?: string) {
   try {
@@ -26,30 +26,23 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
     }
 
     if (!careerProfile) {
-      // Fetch user's profile data to preserve history if available
+      // Preserve any existing UserProfile data for this account without inventing defaults
       const oldProfile = userAccountId
         ? await db.userProfile.findFirst({
             where: { userAccountId },
           })
         : null;
 
-      let parsedSkills: string[] = [
-        "React",
-        "TypeScript",
-        "Next.js",
-        "Systems Engineering",
-        "Quality Engineering",
-      ];
-      let parsedRoles: string[] = [
-        "Software & Systems Engineer",
-        "Fullstack Developer",
-        "Automation Engineer",
-      ];
+      let parsedSkills: string[] = [];
+      let parsedRoles: string[] = [];
 
       if (oldProfile) {
         try {
           if (oldProfile.targetRoles) {
-            parsedRoles = JSON.parse(oldProfile.targetRoles);
+            const rawRoles = JSON.parse(oldProfile.targetRoles);
+            if (Array.isArray(rawRoles)) {
+              parsedRoles = rawRoles.filter((r): r is string => typeof r === "string" && r.trim().length > 0);
+            }
           }
         } catch {}
 
@@ -57,9 +50,11 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
           if (oldProfile.skills) {
             const rawSkills = JSON.parse(oldProfile.skills);
             if (Array.isArray(rawSkills)) {
-              parsedSkills = rawSkills;
-            } else if (typeof rawSkills === "object") {
-              parsedSkills = Object.values(rawSkills).flat() as string[];
+              parsedSkills = rawSkills.filter((s): s is string => typeof s === "string" && s.trim().length > 0);
+            } else if (rawSkills && typeof rawSkills === "object") {
+              parsedSkills = (Object.values(rawSkills).flat() as unknown[]).filter(
+                (s): s is string => typeof s === "string" && s.trim().length > 0
+              );
             }
           }
         } catch {}
@@ -69,41 +64,30 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
         data: {
           id: userAccountId ? undefined : "career_main",
           userAccountId: userAccountId || null,
-          headline: oldProfile?.headline || "Software & Systems Engineer",
-          summary: "Verified candidate career profile migrated to V2 architecture.",
-          skills: JSON.stringify(parsedSkills),
-          experience: JSON.stringify([
-            {
-              title: oldProfile?.headline || "Software & Systems Engineer",
-              company: "Engineering Practice",
-              years: 5,
-            },
-          ]),
-          qualifications: JSON.stringify(["B.Sc. Engineering", "Certified Systems Practitioner"]),
-          currentRoles: JSON.stringify(parsedRoles),
+          headline: oldProfile?.headline || "",
+          summary: "",
+          skills: JSON.stringify(Array.from(new Set(parsedSkills))),
+          experience: JSON.stringify([]),
+          qualifications: JSON.stringify([]),
+          currentRoles: JSON.stringify(Array.from(new Set(parsedRoles))),
         },
       });
     }
 
-    // 2. Check if SearchTerritory exists
+    // 2. Find or create user-owned SearchTerritory (Phase 1 scoped to Sweden "SE")
     let territory = await db.searchTerritory.findFirst({
-      where: { name: "Sweden Primary Territory" },
+      where: userAccountId ? { userAccountId } : { userAccountId: null },
     });
 
     if (!territory) {
       territory = await db.searchTerritory.create({
         data: {
-          name: "Sweden Primary Territory",
+          userAccountId: userAccountId || null,
+          name: "Sweden Territory",
           countries: JSON.stringify(["SE"]),
-          regions: JSON.stringify(["Östergötland", "Stockholm", "Västra Götaland"]),
-          municipalities: JSON.stringify([
-            "Linköping",
-            "Norrköping",
-            "Stockholm",
-            "Göteborg",
-            "Skellefteå",
-          ]),
-          cities: JSON.stringify(["Linköping", "Norrköping", "Stockholm", "Göteborg"]),
+          regions: JSON.stringify([]),
+          municipalities: JSON.stringify([]),
+          cities: JSON.stringify([]),
           maxCommuteMinutes: 60,
           commuteMode: "PUBLIC_TRANSIT",
           remotePolicy: "ALLOWED",
@@ -112,7 +96,7 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
       });
     }
 
-    // 3. Check if SearchProfiles exist
+    // 3. Check if SearchProfiles exist for this account
     const existingSearchProfiles = await db.searchProfile.findMany({
       where: userAccountId ? { userAccountId } : { userAccountId: null },
     });
@@ -120,7 +104,7 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
     if (existingSearchProfiles.length === 0) {
       let adoptedCount = 0;
       if (userAccountId) {
-        // Controlled adoption of known unassigned legacy tracks only
+        // Controlled one-time adoption of pre-existing unassigned legacy tracks if any
         const legacyTracks = await db.searchProfile.findMany({
           where: {
             userAccountId: null,
@@ -137,54 +121,23 @@ export async function ensureV2ProfilesExist(userAccountId?: string) {
       }
 
       if (adoptedCount === 0) {
-        // Create Default Primary Track (Software & Systems)
+        // Create a single neutral active SearchProfile with zero hardcoded domain terms
         await db.searchProfile.create({
           data: {
             userAccountId: userAccountId || null,
-            name: "Software & Systems Track",
+            name: "Primary Search",
             isPrimary: true,
-            targetOccupations: JSON.stringify([
-              "Fullstack Developer",
-              "Software Engineer",
-              "Systems Engineer",
-            ]),
-            targetIndustries: JSON.stringify(["Technology", "Cleantech", "Software"]),
+            isActive: true,
+            targetOccupations: JSON.stringify([]),
+            targetIndustries: JSON.stringify([]),
             workModes: JSON.stringify(["HYBRID", "REMOTE", "ON_SITE"]),
             employmentPreferences: JSON.stringify(["FULL_TIME", "CONTRACT"]),
-            minMatchScore: 45,
-            mustHave: JSON.stringify([]),
-            prefer: JSON.stringify(["React", "TypeScript", "Next.js", "Node.js", "SQL"]),
-            niceToHave: JSON.stringify(["Docker", "AWS", "TailwindCSS"]),
-            exclude: JSON.stringify([]),
-            explore: JSON.stringify(["Sustainability", "Cleantech", "AI Infrastructure"]),
-            territoryId: territory.id,
-          },
-        });
-
-        // Create Secondary Industrial Engineering Track
-        await db.searchProfile.create({
-          data: {
-            userAccountId: userAccountId || null,
-            name: "Industrial & Automation Track",
-            isPrimary: false,
-            targetOccupations: JSON.stringify([
-              "Automation Engineer",
-              "Production Developer",
-              "Process Engineer",
-            ]),
-            targetIndustries: JSON.stringify([
-              "Manufacturing",
-              "Automotive",
-              "Industrial Automation",
-            ]),
-            workModes: JSON.stringify(["ON_SITE", "HYBRID"]),
-            employmentPreferences: JSON.stringify(["FULL_TIME"]),
             minMatchScore: 40,
             mustHave: JSON.stringify([]),
-            prefer: JSON.stringify(["Automation", "CAD/CAM", "Lean", "PLC", "Manufacturing"]),
-            niceToHave: JSON.stringify(["Six Sigma", "Robot Programming"]),
+            prefer: JSON.stringify([]),
+            niceToHave: JSON.stringify([]),
             exclude: JSON.stringify([]),
-            explore: JSON.stringify(["Smart Factory", "Industry 4.0"]),
+            explore: JSON.stringify([]),
             territoryId: territory.id,
           },
         });

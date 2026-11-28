@@ -84,21 +84,14 @@ export async function POST(req: NextRequest) {
           data: {
             userAccountId: newUser.id,
             name,
-            headline: "Software & Systems Engineer",
+            headline: "",
             location: "Sweden",
-            languages: "English, Swedish",
-            targetRoles: JSON.stringify([
-              "Fullstack Developer",
-              "Systems Engineer",
-              "Software Architect",
-            ]),
+            languages: "",
+            targetRoles: JSON.stringify([]),
             skills: JSON.stringify({
-              software: ["React", "TypeScript", "Next.js", "Node.js"],
-              systems: ["Systems Engineering", "Requirements"],
-              quality: ["Quality Assurance"],
-              industrial: ["Automation"],
+              custom: [],
             }),
-            minMatchScore: 50,
+            minMatchScore: 40,
           },
         });
 

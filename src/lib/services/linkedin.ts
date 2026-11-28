@@ -59,20 +59,20 @@ async function fetchLinkedInJobDetails(jobIdNumeric: string): Promise<string | n
 }
 
 export async function fetchLinkedInSwedishJobs(
-  keywords: string[] = [
-    "fullstack",
-    "react typescript",
-    "systems engineer",
-    "manufacturing engineer",
-    "quality engineer",
-    "automation engineer",
-  ],
+  keywords: string[] = [],
   cutoff: Date = getPublicationCutoff()
 ): Promise<LinkedInJobAd[]> {
+  const cleanKeywords = Array.from(
+    new Set(keywords.map((k) => k.trim()).filter(Boolean))
+  );
+  if (cleanKeywords.length === 0) {
+    return [];
+  }
+
   const jobs: LinkedInJobAd[] = [];
   const seenIds = new Set<string>();
 
-  for (const q of keywords) {
+  for (const q of cleanKeywords) {
     try {
       // Query LinkedIn Public Search endpoint for Sweden
       const searchUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(
@@ -168,7 +168,7 @@ export async function fetchLinkedInSwedishJobs(
           const description =
             fullDesc && fullDesc.length > 50
               ? fullDesc
-              : `${rawTitle} position at ${rawCompany} in ${rawLocation || "Sweden"}. Key domain responsibilities, skills, and qualifications for ${q} engineering role.`;
+              : `${rawTitle} position at ${rawCompany} in ${rawLocation || "Sweden"}. Responsibilities, skills, and qualifications for ${q} role.`;
 
           jobs.push({
             id: jobId,

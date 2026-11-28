@@ -75,25 +75,36 @@ export function evaluateIntent(
     intentHighlights.push(`Matches preferred ${jobReqs.workingModel} working model.`);
   }
 
-  // 3. Technology Interest (20%)
+  // 3. Domain / Skill / Tool Interest (20%)
   let techInterest = 60;
-  const preferredTechs = [
-    "react",
-    "typescript",
-    "next.js",
-    "node.js",
-    "systems engineering",
-    "quality",
-  ];
+  const candidateInterestTerms = Array.from(
+    new Set(
+      (candidate.preferredKeywords && candidate.preferredKeywords.length > 0
+        ? candidate.preferredKeywords
+        : Array.from(candidate.capabilities.keys())
+      )
+        .map((k) => k.toLowerCase().trim())
+        .filter(Boolean)
+    )
+  );
+  const allJobTechs = [
+    ...jobReqs.technologies.required,
+    ...jobReqs.technologies.preferred,
+    ...jobReqs.technologies.desired,
+  ].map((t) => t.toLowerCase());
+  const jobTitleAndWork = `${jobReqs.title} ${jobReqs.coreWorkDescription}`.toLowerCase();
+
   let matchedTechInterests = 0;
-  for (const tech of [...jobReqs.technologies.required, ...jobReqs.technologies.preferred]) {
-    if (preferredTechs.includes(tech.toLowerCase())) {
+  for (const term of candidateInterestTerms) {
+    if (allJobTechs.includes(term) || jobTitleAndWork.includes(term)) {
       matchedTechInterests++;
     }
   }
   if (matchedTechInterests >= 2) {
     techInterest = 90;
-    intentHighlights.push("Features candidate's high-interest core technology stack.");
+    intentHighlights.push("Features candidate's configured skills, tools, or priority terms.");
+  } else if (matchedTechInterests === 1) {
+    techInterest = 75;
   }
 
   // 4. Career Trajectory & Growth (15%)
