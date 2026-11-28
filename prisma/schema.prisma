@@ -15,13 +15,14 @@ model UserAccount {
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
-  sessions      UserSession[]
-  userProfile   UserProfile?
-  careerProfile CareerProfile?
-  searchProfiles SearchProfile[]
-  userDocuments UserDocument[]
-  jobAds        JobAd[]
-  applications  Application[]
+  sessions          UserSession[]
+  userProfile       UserProfile?
+  careerProfile     CareerProfile?
+  searchProfiles    SearchProfile[]
+  searchTerritories SearchTerritory[]
+  userDocuments     UserDocument[]
+  jobAds            JobAd[]
+  applications      Application[]
 }
 
 model UserSession {
@@ -41,9 +42,9 @@ model UserProfile {
   userAccountId     String?      @unique
   userAccount       UserAccount? @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
   name              String       @default("Candidate")
-  headline          String       @default("Software & Systems Engineer")
+  headline          String       @default("")
   location          String       @default("Sweden")
-  languages         String       @default("English, Swedish")
+  languages         String       @default("")
   targetRoles       String       // JSON string array of target roles
   skills            String       // JSON string object of skill taxonomy
   minMatchScore     Int          @default(50)
@@ -56,7 +57,7 @@ model CareerProfile {
   id             String       @id @default(uuid())
   userAccountId  String?      @unique
   userAccount    UserAccount? @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
-  headline       String       @default("Software & Systems Engineer")
+  headline       String       @default("")
   summary        String?
   skills         String       @default("[]") // JSON string array of verified skills
   experience     String       @default("[]") // JSON string array of experience items
@@ -70,8 +71,9 @@ model SearchProfile {
   id                    String               @id @default(uuid())
   userAccountId         String?
   userAccount           UserAccount?         @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
-  name                  String               @default("Primary Track")
+  name                  String               @default("Primary Search")
   isPrimary             Boolean              @default(true)
+  isActive              Boolean              @default(true)
   targetOccupations     String               @default("[]") // JSON string array
   targetIndustries      String               @default("[]") // JSON string array
   workModes             String               @default("[\"HYBRID\", \"REMOTE\", \"ON_SITE\"]")
@@ -91,10 +93,12 @@ model SearchProfile {
 
 model SearchTerritory {
   id                String          @id @default(uuid())
-  name              String          @default("Sweden Primary Territory")
+  userAccountId     String?
+  userAccount       UserAccount?    @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
+  name              String          @default("Sweden Territory")
   countries         String          @default("[\"SE\"]") // JSON string array
-  regions           String          @default("[]") // JSON string array e.g. ["Östergötland"]
-  municipalities    String          @default("[]") // JSON string array e.g. ["Linköping", "Norrköping"]
+  regions           String          @default("[]") // JSON string array
+  municipalities    String          @default("[]") // JSON string array
   cities            String          @default("[]") // JSON string array
   maxCommuteMinutes Int             @default(60)
   commuteMode       String          @default("PUBLIC_TRANSIT")
@@ -103,6 +107,8 @@ model SearchTerritory {
   searchProfiles    SearchProfile[]
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+
+  @@index([userAccountId])
 }
 
 model UserDocument {
@@ -245,7 +251,7 @@ model Application {
   responseOutcome String?      // PENDING, INTERVIEW_INVITE, GHOSTED, REJECTED, OFFER
   responseTimeDays Int?
   appliedAt       DateTime     @default(now())
-  resumeVersion   String       @default("Manoj Axelsson - Fullstack Architecture CV")
+  resumeVersion   String       @default("Primary CV")
   notes           String?
   monthlyTag      String       // e.g. "2026-07"
   createdAt       DateTime     @default(now())

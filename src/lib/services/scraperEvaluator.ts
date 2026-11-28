@@ -1,7 +1,7 @@
 import type { PrismaClient, Prisma, CareerProfile } from "@prisma/client";
 import { evaluateOpportunityAssessment, MatchResult } from "@/lib/services/matcher";
 import { resolveCanonicalJob, SourceVacancy, createIngestionInput } from "@/lib/services/identity";
-import type { TerritoryConfig } from "@/lib/services/pipeline/eligibility";
+import type { PreferencesConfig, TerritoryConfig } from "@/lib/services/pipeline/eligibility";
 
 export type SearchProfileWithTerritory = Prisma.SearchProfileGetPayload<{
   include: { territory: true };
@@ -9,6 +9,10 @@ export type SearchProfileWithTerritory = Prisma.SearchProfileGetPayload<{
 
 export interface ProcessVacancyParams {
   db: PrismaClient;
+  userAccountId?: string | null;
+  candidateName?: string;
+  candidateQualifications?: string[];
+  candidateLanguages?: string[];
   sourceVacancy?: SourceVacancy;
   externalId?: string;
   title?: string;
@@ -29,13 +33,35 @@ export interface ProcessVacancyResult {
   isNew: boolean;
 }
 
+function parseJsonStringArray(raw: string | null | undefined, fallback: string[] = []): string[] {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+    }
+  } catch {}
+  return fallback;
+}
+
 /**
- * Encapsulates multi-profile vacancy assessment and canonical job persistence during scraping.
+ * Encapsulates multi-profile, user-scoped vacancy assessment and canonical job persistence.
+ * Evaluates BEFORE persisting so unmatched/excluded/ineligible ads never pollute the user's feed.
  */
 export async function processScrapedVacancy(
   params: ProcessVacancyParams
 ): Promise<ProcessVacancyResult> {
-  const { db, sourceVacancy, activeSearchProfiles, activeCareerProfile, candidateSkills } = params;
+  const {
+    db,
+    userAccountId = null,
+    candidateName = "Candidate",
+    candidateQualifications = [],
+    candidateLanguages = [],
+    sourceVacancy,
+    activeSearchProfiles,
+    activeCareerProfile,
+    candidateSkills,
+  } = params;
 
   const vacancy: SourceVacancy = sourceVacancy || {
     externalId: params.externalId!,
@@ -49,138 +75,161 @@ export async function processScrapedVacancy(
     deadline: params.deadline || null,
   };
 
-  const ingestionInput = createIngestionInput(vacancy, { status: "NEW" });
-
-  const { job: jobRecord, isNew: isNewJob } = await resolveCanonicalJob(db, ingestionInput);
-
   const { externalId, title, company, location, description } = vacancy;
 
-  let highestOverallMatchScore = 0;
+  let highestOverallMatchScore = -1;
   let primaryFeedType: "PRIMARY" | "DISCOVERY" = "DISCOVERY";
-  let latestMatchResult: MatchResult | null = null;
-  let evaluatedProfileCount = 0;
+  let bestMatchResult: MatchResult | null = null;
+  const matchedProfileEvals: Array<{ searchProfileId: string; match: MatchResult }> = [];
 
   for (const sp of activeSearchProfiles) {
-    let prefs = undefined;
-    try {
-      prefs = {
-        mustHave: JSON.parse(sp.mustHave || "[]"),
-        prefer: JSON.parse(sp.prefer || "[]"),
-        niceToHave: JSON.parse(sp.niceToHave || "[]"),
-        exclude: JSON.parse(sp.exclude || "[]"),
-        explore: JSON.parse(sp.explore || "[]"),
-        targetOccupations: JSON.parse(sp.targetOccupations || "[]"),
-      };
-    } catch {}
+    if ("isActive" in sp && sp.isActive === false) continue;
+
+    const prefs: PreferencesConfig = {
+      mustHave: parseJsonStringArray(sp.mustHave),
+      prefer: parseJsonStringArray(sp.prefer),
+      niceToHave: parseJsonStringArray(sp.niceToHave),
+      exclude: parseJsonStringArray(sp.exclude),
+      explore: parseJsonStringArray(sp.explore),
+      targetOccupations: parseJsonStringArray(sp.targetOccupations),
+    };
+    const targetIndustries = parseJsonStringArray(sp.targetIndustries);
 
     let territory: TerritoryConfig | undefined = undefined;
     if (sp.territory) {
-      try {
-        territory = {
-          countries: JSON.parse(sp.territory.countries || '["SE"]'),
-          regions: JSON.parse(sp.territory.regions || "[]"),
-          municipalities: JSON.parse(sp.territory.municipalities || "[]"),
-          cities: JSON.parse(sp.territory.cities || "[]"),
-          remotePolicy: (sp.territory.remotePolicy as TerritoryConfig["remotePolicy"]) || "ALLOWED",
-          discoveryPolicy: (sp.territory.discoveryPolicy as TerritoryConfig["discoveryPolicy"]) || "SHOW_SEPARATELY",
-        };
-      } catch {}
+      territory = {
+        countries: parseJsonStringArray(sp.territory.countries, ["SE"]),
+        regions: parseJsonStringArray(sp.territory.regions),
+        municipalities: parseJsonStringArray(sp.territory.municipalities),
+        cities: parseJsonStringArray(sp.territory.cities),
+        remotePolicy: (sp.territory.remotePolicy as TerritoryConfig["remotePolicy"]) || "ALLOWED",
+        discoveryPolicy:
+          (sp.territory.discoveryPolicy as TerritoryConfig["discoveryPolicy"]) || "SHOW_SEPARATELY",
+      };
     }
+
+    const effectiveLocation = [location, vacancy.municipality, vacancy.region]
+      .filter(Boolean)
+      .join(", ");
 
     const match = evaluateOpportunityAssessment(
       {
-        id: jobRecord.id,
+        id: externalId,
         externalId,
         title,
         company,
-        location,
+        location: effectiveLocation || location,
         description,
+        requiredSkills: vacancy.requiredSkills,
+        preferredSkills: vacancy.preferredSkills,
+        occupationLabel: vacancy.occupationLabel,
       },
       {
-        name: "Candidate",
-        headline: activeCareerProfile?.headline || "Professional",
+        name: candidateName,
+        headline: activeCareerProfile?.headline || "",
+        languages: candidateLanguages,
         skills: candidateSkills,
-        targetRoles: prefs?.targetOccupations || [],
+        qualifications: candidateQualifications,
+        targetRoles: prefs.targetOccupations,
         preferredLocations: territory?.cities || [],
+        targetIndustries,
+        preferences: prefs,
+        territory,
       }
     );
 
-    latestMatchResult = match;
+    const minScore = sp.minMatchScore ?? 40;
+    const isEligibleForProfile =
+      match.eligibilityStatus !== "DISCARDED" &&
+      match.eligibilityStatus !== "INELIGIBLE" &&
+      match.matchScore >= minScore;
 
-    if (match.matchScore > highestOverallMatchScore) {
-      highestOverallMatchScore = match.matchScore;
-      if (sp.isPrimary) primaryFeedType = match.feedType;
-    }
+    if (isEligibleForProfile) {
+      matchedProfileEvals.push({ searchProfileId: sp.id, match });
 
-    if (match.matchScore >= (sp.minMatchScore ?? 40) && match.eligibilityStatus !== "DISCARDED") {
-      evaluatedProfileCount++;
-
-      await db.jobAdSearchProfile.upsert({
-        where: {
-          jobId_searchProfileId: {
-            jobId: jobRecord.id,
-            searchProfileId: sp.id,
-          },
-        },
-        create: {
-          jobId: jobRecord.id,
-          searchProfileId: sp.id,
-          feedType: match.feedType,
-          eligibilityStatus: match.eligibilityStatus,
-          capabilityScore: match.capabilityScore,
-          intentScore: match.intentScore,
-          totalMatchScore: match.matchScore,
-          matchedSkills: JSON.stringify(match.matchedSkills),
-          missingSkills: JSON.stringify(match.missingSkills),
-          probableOccupations: JSON.stringify(match.probableOccupations),
-        },
-        update: {
-          feedType: match.feedType,
-          eligibilityStatus: match.eligibilityStatus,
-          capabilityScore: match.capabilityScore,
-          intentScore: match.intentScore,
-          totalMatchScore: match.matchScore,
-          matchedSkills: JSON.stringify(match.matchedSkills),
-          missingSkills: JSON.stringify(match.missingSkills),
-          probableOccupations: JSON.stringify(match.probableOccupations),
-        },
-      });
+      if (match.matchScore > highestOverallMatchScore) {
+        highestOverallMatchScore = match.matchScore;
+        bestMatchResult = match;
+        if (sp.isPrimary) primaryFeedType = match.feedType;
+      } else if (!bestMatchResult) {
+        bestMatchResult = match;
+      }
     }
   }
 
-  if (evaluatedProfileCount > 0) {
-    await db.jobAd.update({
-      where: { id: jobRecord.id },
-      data: {
-        matchScore: highestOverallMatchScore,
-        feedType: primaryFeedType,
-        eligibilityStatus: latestMatchResult?.eligibilityStatus || "ELIGIBLE",
-        capabilityScore: latestMatchResult?.capabilityScore || 0,
-        intentScore: latestMatchResult?.intentScore || 0,
-        matchedSkills: JSON.stringify(latestMatchResult?.matchedSkills || []),
-        missingSkills: JSON.stringify(latestMatchResult?.missingSkills || []),
-        assessmentVersion: "3.0.0",
-        matchGrade: latestMatchResult?.newAssessment?.match.grade || null,
-        assessmentConfidence:
-          latestMatchResult?.newAssessment?.confidence.assessmentConfidence || null,
-        canonicalLocation: location,
-        hardRequirements: latestMatchResult?.newAssessment?.eligibility.hardRequirements
-          ? JSON.stringify(latestMatchResult.newAssessment.eligibility.hardRequirements)
-          : null,
-        matchedRequirements: JSON.stringify(latestMatchResult?.matchedSkills || []),
-        missingRequirements: JSON.stringify(latestMatchResult?.missingSkills || []),
-        enrichmentData: latestMatchResult?.enrichment
-          ? JSON.stringify(latestMatchResult.enrichment)
-          : null,
-        positioningData: latestMatchResult?.positioning
-          ? JSON.stringify(latestMatchResult.positioning)
-          : null,
-        legacyMatchScore: latestMatchResult?.legacyMatchScore ?? null,
+  if (matchedProfileEvals.length === 0 || !bestMatchResult) {
+    return { isMatched: false, isNew: false };
+  }
+
+  const ingestionInput = createIngestionInput(vacancy, {
+    userAccountId,
+    status: "NEW",
+  });
+
+  const { job: jobRecord, isNew: isNewJob } = await resolveCanonicalJob(db, ingestionInput);
+
+  for (const { searchProfileId, match } of matchedProfileEvals) {
+    await db.jobAdSearchProfile.upsert({
+      where: {
+        jobId_searchProfileId: {
+          jobId: jobRecord.id,
+          searchProfileId,
+        },
+      },
+      create: {
+        jobId: jobRecord.id,
+        searchProfileId,
+        feedType: match.feedType,
+        eligibilityStatus: match.eligibilityStatus,
+        capabilityScore: match.capabilityScore,
+        intentScore: match.intentScore,
+        totalMatchScore: match.matchScore,
+        matchedSkills: JSON.stringify(match.matchedSkills),
+        missingSkills: JSON.stringify(match.missingSkills),
+        probableOccupations: JSON.stringify(match.probableOccupations),
+      },
+      update: {
+        feedType: match.feedType,
+        eligibilityStatus: match.eligibilityStatus,
+        capabilityScore: match.capabilityScore,
+        intentScore: match.intentScore,
+        totalMatchScore: match.matchScore,
+        matchedSkills: JSON.stringify(match.matchedSkills),
+        missingSkills: JSON.stringify(match.missingSkills),
+        probableOccupations: JSON.stringify(match.probableOccupations),
       },
     });
-
-    return { isMatched: true, isNew: isNewJob };
   }
 
-  return { isMatched: false, isNew: isNewJob };
+  await db.jobAd.update({
+    where: { id: jobRecord.id },
+    data: {
+      matchScore: Math.max(0, highestOverallMatchScore),
+      feedType: primaryFeedType,
+      eligibilityStatus: bestMatchResult.eligibilityStatus || "ELIGIBLE",
+      capabilityScore: bestMatchResult.capabilityScore || 0,
+      intentScore: bestMatchResult.intentScore || 0,
+      matchedSkills: JSON.stringify(bestMatchResult.matchedSkills || []),
+      missingSkills: JSON.stringify(bestMatchResult.missingSkills || []),
+      assessmentVersion: "3.0.0",
+      matchGrade: bestMatchResult.newAssessment?.match.grade || null,
+      assessmentConfidence:
+        bestMatchResult.newAssessment?.confidence.assessmentConfidence || null,
+      canonicalLocation: location,
+      hardRequirements: bestMatchResult.newAssessment?.eligibility.hardRequirements
+        ? JSON.stringify(bestMatchResult.newAssessment.eligibility.hardRequirements)
+        : null,
+      matchedRequirements: JSON.stringify(bestMatchResult.matchedSkills || []),
+      missingRequirements: JSON.stringify(bestMatchResult.missingSkills || []),
+      enrichmentData: bestMatchResult.enrichment
+        ? JSON.stringify(bestMatchResult.enrichment)
+        : null,
+      positioningData: bestMatchResult.positioning
+        ? JSON.stringify(bestMatchResult.positioning)
+        : null,
+      legacyMatchScore: bestMatchResult.legacyMatchScore ?? null,
+    },
+  });
+
+  return { isMatched: true, isNew: isNewJob };
 }

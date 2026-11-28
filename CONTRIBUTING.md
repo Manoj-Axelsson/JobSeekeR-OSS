@@ -4,7 +4,7 @@ Thank you for your interest in contributing to JobSeekeR™ — an evidence-base
 
 ## Engineering Principles
 
-- Explicit deployment architecture: local/desktop deployments may use SQLite; the authenticated cloud web deployment uses PostgreSQL.
+- Explicit deployment architecture: PostgreSQL is the sole supported active database engine across local development, testing, CI, and cloud deployment; SQLite has been retired from active workflows.
 - Ownership boundaries: user-owned records must remain scoped to the authenticated UserAccount; do not trust client-supplied ownership identifiers.
 - Evidence-based intelligence: recommendations and scores must be explainable and must not fabricate candidate evidence.
 - Accessibility: maintain the project's accessibility requirements when changing user-facing interfaces.

@@ -92,7 +92,7 @@ export function evaluateCapabilityAndIntent(
   const transferableStrengths = Array.from(matchedSet).slice(0, 4);
   if (transferableStrengths.length === 0) {
     transferableStrengths.push(
-      candidateHeadline || "Engineering Fundamentals",
+      candidateHeadline || "Verified Profile Evidence",
       "Systematic Problem Solving"
     );
   }

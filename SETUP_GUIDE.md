@@ -38,7 +38,7 @@ npx prisma generate
 npx prisma db push
 ```
 
-The SQLite local-first path remains an architectural desktop option, but it is **not the current checked-in Prisma datasource**. A future desktop implementation must explicitly provide and verify its SQLite schema/configuration rather than assuming the current PostgreSQL schema can be used unchanged.
+PostgreSQL is the sole supported active database technology. SQLite has been retired from active application execution, development workflows, testing, and CI.
 
 ## 4. Start the Application
 
@@ -60,7 +60,7 @@ The CI workflow provisions PostgreSQL automatically. A green CI run verifies the
 
 ## 6. Deployment Architecture
 
-- Local/desktop direction: SQLite remains a valid architectural option requiring an explicit SQLite deployment configuration.
+- Database architecture: PostgreSQL is the sole supported active database engine across local development, testing, CI, and cloud deployment.
 - Authenticated cloud web deployment: PostgreSQL with UserAccount ownership scoping.
 - Production deployment: Vercel, with DATABASE_URL supplied through the deployment environment.
 

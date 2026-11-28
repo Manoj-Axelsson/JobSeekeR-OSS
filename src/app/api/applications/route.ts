@@ -16,11 +16,7 @@ export async function GET(request: NextRequest) {
     const month = searchParams.get("month"); // e.g. "2026-07"
 
     const where: Prisma.ApplicationWhereInput = {
-      OR: [
-        { userAccountId: user.id },
-        { userAccount: { email: user.email } },
-        { userAccountId: null }, // Support legacy unassigned applications during migration phase
-      ],
+      OR: [{ userAccountId: user.id }, { userAccount: { email: user.email } }],
     };
     if (month) {
       where.monthlyTag = month;
@@ -37,11 +33,7 @@ export async function GET(request: NextRequest) {
     // Get distinct months for filter tabs for authenticated user
     const allApps = await db.application.findMany({
       where: {
-        OR: [
-          { userAccountId: user.id },
-          { userAccount: { email: user.email } },
-          { userAccountId: null },
-        ],
+        OR: [{ userAccountId: user.id }, { userAccount: { email: user.email } }],
       },
       select: { monthlyTag: true },
     });
@@ -69,7 +61,7 @@ export async function PATCH(request: Request) {
     const existingApp = await db.application.findFirst({
       where: {
         id,
-        OR: [{ userAccountId: user.id }, { userAccountId: null }],
+        OR: [{ userAccountId: user.id }],
       },
     });
 

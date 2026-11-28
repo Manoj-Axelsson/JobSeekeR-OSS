@@ -133,7 +133,8 @@ This retrospective reconstructs the effort invested in JobSeekeR-OSS from projec
 | **Phase 3: Intelligence Suite (v1)**   | 2026-08-01 – 2026-08-05  | ~8            | 30.0 – 40.0       | 0.0            | **30.0 – 40.0**       |
 | **Phase 4: V2 & PostgreSQL Migration** | 2026-08-05 – 2026-09-24  | ~18           | 65.0 – 85.0       | 0.0            | **65.0 – 85.0**       |
 | **Phase 5 & Subsequent Sprints / Gates** | 2026-09-28 – Present     | 45            | 0.7               | 21.2           | **21.9**              |
-| **TOTAL CUMULATIVE PROJECT EFFORT**    | **2026-07-23 – Present** | **~82**       | **133.7 – 177.7** | **21.2**       | **154.9 – 198.9 hrs** |
+| **Phase 6: Dynamic Config, Pivot & Alignment** | 2026-11-28         | 1             | 0.0               | Unknown        | **Unknown (+ unmeasured)** |
+| **TOTAL CUMULATIVE PROJECT EFFORT**    | **2026-07-23 – Present** | **~83**       | **133.7 – 177.7** | **21.2 + Unknown** | **154.9 – 198.9 hrs (+ Session 2026-11-28-01 Unknown)** |
 
 - **Total Calendar Elapsed Time:** 76 days
 - **Estimated Total Active Working Time:** **154.9 – 198.9 hours**
@@ -1381,6 +1382,39 @@ This retrospective reconstructs the effort invested in JobSeekeR-OSS from projec
 - **Blockers & Unresolved Issues:** None. Sprint 11 completed and verified cleanly.
 - **Cumulative Project Effort to Date:** **155.5 – 199.5 total project hours** (133.0–177.0 hrs estimated baseline + 21.8 hrs measured + 0.7 hrs estimated additions).
 - **Next Steps:** Present Sprint 11 Post-Implementation Report to Manoj and await authorization for Pre-Integration Decision Gate.
+
+### Session 2026-11-28-01: Dynamic Per-User Config, Career Pivot, Security/Node 24 Maintenance & ADR-005 Documentation
+
+- **Date:** 2026-11-28
+- **Phase / Workstream:** Phase 6 — Dynamic User Config, Career Pivot, Multi-Tenant Isolation & Release Documentation
+- **Active Duration:** Unknown (multi-turn interactive session without an elapsed-time clock measurement)
+- **Tasks Completed:**
+  - Created feature branch `feat/dynamic-user-config-and-pivot` on top of existing working-tree state without modifying or staging unrelated pre-existing edits.
+  - Added `SearchTerritory.userAccountId` and `SearchProfile.isActive` in `prisma/schema.prisma` alongside idempotent SQL migration `prisma/migrations/20261128000000_add_territory_ownership_and_profile_active/migration.sql`.
+  - Removed hardcoded profession, skill, city, and fallback search defaults across account registration, V2 seeding, Swedish scrapers, document parsing, URL import, opportunity assessment, UI components, and `prisma/seed.ts`.
+  - Implemented portable `jobseeker-config.v1.json` validation/export/import (`src/lib/schemas/userConfig.ts`, `src/lib/services/profilePivot.ts`, `/api/profile/config`, `/api/profile/config/import`), non-fabricating CV pivot engine (`src/intelligence/pivot/cvPivotEngine.ts`, `/api/profile/pivot-cv`), user-scoped scrape orchestration (`src/lib/services/userScrapeService.ts`), document deletion (`DELETE /api/documents/[id]`), and out-of-transaction `JobAdSource` concurrency isolation (`src/lib/services/identity.ts`).
+  - Applied non-breaking security/runtime updates (`next@16.4.6`, `eslint-config-next@16.4.6`, `vitest@4.1.12`, `@types/node@^24`, `engines.node: "24.x"`, `.github/workflows/main.yml` `node-version: 24`) with zero new dependencies added.
+  - Finalized SQLite retirement wording (`README.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/TAURI_READINESS.md`, `docs/architecture/README.md`) and authored ADR-005 (`docs/architecture/ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation.md`), milestone record, `CHANGELOG.md`, `docs/RELEASE_CHECKLIST.md`, and regression/edge-case test suites.
+  - Executed isolated Docker PostgreSQL Gate 3 rehearsal (`bash scripts/docker_gate3_runner.sh` against `127.0.0.1:15433/jobseeker_ci`, exited `0`): all 8 migrations deployed cleanly (`20261128000000_add_territory_ownership_and_profile_active` included), `[INTEGRATION GATE PASSED]` across all 4 required PostgreSQL suites, and clean container/network teardown verified.
+- **Deliverables & Files Created/Modified:**
+  - `prisma/schema.prisma`, `prisma/seed.ts`, `prisma/migrations/20261128000000_add_territory_ownership_and_profile_active/migration.sql`
+  - `package.json`, `package-lock.json`, `.github/workflows/main.yml`, `.github/PULL_REQUEST_TEMPLATE.md`
+  - `src/lib/schemas/userConfig.ts`, `src/lib/services/profilePivot.ts`, `src/lib/services/userScrapeService.ts`, `src/intelligence/pivot/cvPivotEngine.ts`
+  - `src/app/api/profile/{route,config/route,config/import/route,pivot-cv/route}.ts`, `src/app/api/documents/{upload/route,[id]/route}.ts`, `src/app/api/{auth,jobs,jobs/import-url,applications,cron/scrape}/route.ts`
+  - `src/lib/services/{identity,jobtech,linkedin,docParser,matcher,scraperEvaluator}.ts`, `src/lib/services/pipeline/{seedV2,eligibility,scoring,classifier}.ts`
+  - `src/intelligence/assessment/{evaluator,evidence,requirements,intent,match,enrichmentEngine,candidatePositioning}.ts`
+  - `src/components/{ConfigImportExportPanel,CvPivotConverter,DocumentUploader,OnboardingWizard,tabs/CompetenceProfileTab}.tsx`, `src/app/page.tsx`
+  - `src/lib/services/__tests__/{user_config_pivot,identity,matcher,account_scoping,postgresql_integration}.test.ts`, `src/intelligence/pivot/__tests__/cvPivotEngine.test.ts`, `src/app/api/cron/scrape/__tests__/route.test.ts`
+  - `docs/architecture/{README,ADR-004-decoupled-career-search-and-territory-domain-model,ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation}.md`, `docs/milestones/2026-11-28-dynamic-user-config-and-career-pivot.md`, `CHANGELOG.md`, `docs/{RELEASE_CHECKLIST,TAURI_READINESS,EFFORT_LOG}.md`, `README.md`
+- **Key Decisions & Findings:**
+  - Zero hardcoded defaults or unheld qualifications may enter searches, assessments, or pivoted CVs; Sweden `"SE"` is enforced as Phase 1 territory.
+  - `JobAdSource(source, externalId)` upserts execute after `$transaction` completion so multi-user concurrent unique races cannot abort a user's `JobAd` PostgreSQL transaction.
+  - Prisma stays pinned at `6.19.3` (avoiding breaking v7/v8 upgrade inside this branch); SQLite is retired across all active workflows and documentation.
+- **Blockers & Unresolved Issues:**
+  - GitHub Actions CI run on PR (`Node 24` + `PostgreSQL 16`), real `.pdf` upload smoke check, Vercel Preview validation, and live Neon production cutover remain pending PR creation and review.
+- **Cumulative Project Effort to Date:** **155.5 – 199.5 recorded project hours** (+ Session `2026-11-28-01` recorded as `Unknown` duration).
+- **Next Steps:**
+  - Create labeled GitHub Issue, stage and commit scoped branch changes, push `feat/dynamic-user-config-and-pivot`, and open linked Draft PR for CI and Vercel Preview verification.
 
 
 

@@ -213,11 +213,20 @@ function extractGenericCitizenships(text: string): {
   return { required, preferred, reqItems };
 }
 
+export interface ExtractRequirementsOptions {
+  candidateKeywords?: string[];
+  structuredSkills?: {
+    required?: string[];
+    preferred?: string[];
+  };
+}
+
 export function extractJobRequirements(
   title: string,
   description: string,
   rawLocation: string = "Sweden",
-  company: string = "Employer"
+  company: string = "Employer",
+  options?: ExtractRequirementsOptions
 ): StructuredJobRequirementModel {
   const textLower = `${title} ${description}`.toLowerCase();
   const requirements: RequirementItem[] = [];
@@ -274,14 +283,14 @@ export function extractJobRequirements(
     });
   }
 
-  // 4. Extract Technologies & Categorize
+  // 4. Extract Skills / Tools / Qualifications (JobTech structured skills + dynamic candidate keywords + baseline patterns)
   const reqTech: { required: string[]; preferred: string[]; desired: string[] } = {
     required: [],
     preferred: [],
     desired: [],
   };
 
-  const knownTech = [
+  const baselineTerms = [
     "react",
     "typescript",
     "javascript",
@@ -314,6 +323,48 @@ export function extractJobRequirements(
     "lean",
   ];
 
+  // Seed structured skills provided directly by JobTech API
+  const seenSkillKeys = new Set<string>();
+  const addTech = (
+    displayName: string,
+    bucket: "required" | "preferred" | "desired",
+    priority: RequirementPriority
+  ) => {
+    const clean = displayName.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seenSkillKeys.has(key)) return;
+    seenSkillKeys.add(key);
+    reqTech[bucket].push(clean);
+    requirements.push({
+      id: `req-tech-${key}`,
+      name: clean,
+      category: "TECHNOLOGY",
+      priority,
+    });
+  };
+
+  for (const s of options?.structuredSkills?.required || []) {
+    addTech(s, "required", "REQUIRED");
+  }
+  for (const s of options?.structuredSkills?.preferred || []) {
+    addTech(s, "preferred", "PREFERRED");
+  }
+
+  // Combine user-configured keywords (preserving user casing) with baseline patterns
+  const candidateTermMap = new Map<string, string>();
+  for (const kw of options?.candidateKeywords || []) {
+    const trimmed = kw.trim();
+    if (trimmed) {
+      candidateTermMap.set(trimmed.toLowerCase(), trimmed);
+    }
+  }
+  for (const term of baselineTerms) {
+    if (!candidateTermMap.has(term)) {
+      candidateTermMap.set(term, capitalizeTech(term));
+    }
+  }
+
   const reqSection =
     textLower.includes("krav") || textLower.includes("requirements") ? textLower : "";
   const preferSection =
@@ -323,47 +374,29 @@ export function extractJobRequirements(
       ? textLower
       : "";
 
-  for (const tech of knownTech) {
-    const displayTech = capitalizeTech(tech);
-    if (!textLower.includes(tech)) continue;
+  for (const [termLower, displayTech] of candidateTermMap.entries()) {
+    if (!textLower.includes(termLower)) continue;
+    if (seenSkillKeys.has(termLower)) continue;
 
     const isExplicitKrav =
       (reqSection.includes(`krav:`) || reqSection.includes("skall")) &&
-      reqSection.indexOf(tech) !== -1 &&
+      reqSection.indexOf(termLower) !== -1 &&
       (preferSection === "" ||
-        reqSection.indexOf(tech) <
+        reqSection.indexOf(termLower) <
           (textLower.indexOf("meriterande") !== -1 ? textLower.indexOf("meriterande") : 999999));
 
     if (
       isExplicitKrav ||
-      (title.toLowerCase().includes(tech) && !textLower.includes(`meriterande: ${tech}`))
+      (title.toLowerCase().includes(termLower) && !textLower.includes(`meriterande: ${termLower}`))
     ) {
-      reqTech.required.push(displayTech);
-      requirements.push({
-        id: `req-tech-${tech}`,
-        name: displayTech,
-        category: "TECHNOLOGY",
-        priority: "REQUIRED",
-      });
+      addTech(displayTech, "required", "REQUIRED");
     } else if (
       textLower.includes(`meriterande`) &&
-      textLower.indexOf(tech) > textLower.indexOf("meriterande")
+      textLower.indexOf(termLower) > textLower.indexOf("meriterande")
     ) {
-      reqTech.desired.push(displayTech);
-      requirements.push({
-        id: `req-tech-${tech}`,
-        name: displayTech,
-        category: "TECHNOLOGY",
-        priority: "DESIRED",
-      });
+      addTech(displayTech, "desired", "DESIRED");
     } else {
-      reqTech.preferred.push(displayTech);
-      requirements.push({
-        id: `req-tech-${tech}`,
-        name: displayTech,
-        category: "TECHNOLOGY",
-        priority: "PREFERRED",
-      });
+      addTech(displayTech, "preferred", "PREFERRED");
     }
   }
 
@@ -432,7 +465,7 @@ export function extractJobRequirements(
       priority: eduPriority,
       field: textLower.includes("datateknik")
         ? "Computer Science / Engineering"
-        : "Engineering / IT",
+        : undefined,
     },
     securityClearanceRequired,
     workingModel,

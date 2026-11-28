@@ -61,5 +61,6 @@ The purpose of this ADR is to preserve the domain boundaries and product princip
 
 Related decisions:
 
-- ADR-001 — Local-First Architecture
+- ADR-001 — Local-First Architecture (Retired)
 - ADR-002 — Production Persistence & Dual Account Ownership
+- ADR-005 — Dynamic Per-User Configuration, Career Pivot & Tenant Isolation

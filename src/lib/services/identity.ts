@@ -79,6 +79,11 @@ export interface SourceVacancy {
   source: string;
   publishedAt: Date;
   deadline: Date | null;
+  requiredSkills?: string[];
+  preferredSkills?: string[];
+  occupationLabel?: string;
+  region?: string;
+  municipality?: string;
 }
 
 export function createIngestionInput(
@@ -170,13 +175,65 @@ function hashStringToBigInt(str: string): string {
 
 export type IdentityResolutionDbClient = PrismaClient | Prisma.TransactionClient;
 
+async function upsertJobAdSourceSafe(
+  client: IdentityResolutionDbClient,
+  jobId: string,
+  input: IngestionVacancyInput
+): Promise<void> {
+  if (!input.source || !input.externalId || !client.jobAdSource?.upsert) return;
+
+  try {
+    if (typeof client.jobAdSource.findUnique === "function") {
+      const existingSource = await client.jobAdSource.findUnique({
+        where: {
+          source_externalId: {
+            source: input.source,
+            externalId: input.externalId,
+          },
+        },
+      });
+      if (existingSource && existingSource.jobId !== jobId) {
+        // Never overwrite another account's JobAdSource provenance link
+        return;
+      }
+    }
+
+    await client.jobAdSource.upsert({
+      where: {
+        source_externalId: {
+          source: input.source,
+          externalId: input.externalId,
+        },
+      },
+      create: {
+        jobId,
+        source: input.source,
+        externalId: input.externalId,
+        webpageUrl: input.webpageUrl || null,
+        publishedAt: input.publishedAt,
+        deadline: input.deadline || null,
+      },
+      update: {
+        jobId,
+        webpageUrl: input.webpageUrl || null,
+        publishedAt: input.publishedAt,
+        deadline: input.deadline || null,
+      },
+    });
+  } catch {
+    // Ignore cross-account unique race on JobAdSource provenance
+  }
+}
+
 export async function resolveCanonicalJob(
   dbClient: IdentityResolutionDbClient,
   input: IngestionVacancyInput
 ): Promise<IdentityResolutionResult> {
   const canonicalUrl = normalizeUrl(input.webpageUrl);
   const canonicalHash = computeCanonicalHash(input.company, input.title, input.location);
-  const release = await acquireCanonicalLock(canonicalHash);
+  const targetUserAccountId = input.userAccountId ?? null;
+  const lockKey = `${targetUserAccountId ?? "global"}::${canonicalHash}`;
+  const release = await acquireCanonicalLock(lockKey);
 
   try {
     const dbUrl = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || "";
@@ -184,16 +241,18 @@ export async function resolveCanonicalJob(
 
     const runResolution = async (client: IdentityResolutionDbClient) => {
       if (isPostgres && typeof client.$executeRawUnsafe === "function") {
-        const lockId = hashStringToBigInt(canonicalHash);
+        const lockId = hashStringToBigInt(lockKey);
         await client.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${lockId});`);
       }
 
-      const targetUserAccountId = input.userAccountId ?? null;
+      const ownerFilter = targetUserAccountId
+        ? { OR: [{ userAccountId: targetUserAccountId }, { userAccountId: null }] }
+        : { userAccountId: null };
 
       let existingJob = await client.jobAd.findFirst({
         where: {
           externalId: input.externalId,
-          OR: [{ userAccountId: targetUserAccountId }, { userAccountId: null }],
+          ...ownerFilter,
         },
         orderBy: { createdAt: "desc" },
       });
@@ -202,7 +261,7 @@ export async function resolveCanonicalJob(
         existingJob = await client.jobAd.findFirst({
           where: {
             canonicalUrl,
-            OR: [{ userAccountId: targetUserAccountId }, { userAccountId: null }],
+            ...ownerFilter,
           },
           orderBy: { createdAt: "desc" },
         });
@@ -212,7 +271,7 @@ export async function resolveCanonicalJob(
         existingJob = await client.jobAd.findFirst({
           where: {
             canonicalHash,
-            OR: [{ userAccountId: targetUserAccountId }, { userAccountId: null }],
+            ...ownerFilter,
           },
           orderBy: { createdAt: "desc" },
         });
@@ -235,31 +294,6 @@ export async function resolveCanonicalJob(
             status: input.status && input.status !== "NEW" ? input.status : existingJob.status,
           },
         });
-
-        if (input.source && input.externalId && client.jobAdSource?.upsert) {
-          await client.jobAdSource.upsert({
-            where: {
-              source_externalId: {
-                source: input.source,
-                externalId: input.externalId,
-              },
-            },
-            create: {
-              jobId: updatedJob.id,
-              source: input.source,
-              externalId: input.externalId,
-              webpageUrl: input.webpageUrl || null,
-              publishedAt: input.publishedAt,
-              deadline: input.deadline || null,
-            },
-            update: {
-              jobId: updatedJob.id,
-              webpageUrl: input.webpageUrl || null,
-              publishedAt: input.publishedAt,
-              deadline: input.deadline || null,
-            },
-          });
-        }
 
         return {
           job: updatedJob,
@@ -291,38 +325,19 @@ export async function resolveCanonicalJob(
         },
       });
 
-      if (input.source && input.externalId && client.jobAdSource?.upsert) {
-        await client.jobAdSource.upsert({
-          where: {
-            source_externalId: {
-              source: input.source,
-              externalId: input.externalId,
-            },
-          },
-          create: {
-            jobId: newJob.id,
-            source: input.source,
-            externalId: input.externalId,
-            webpageUrl: input.webpageUrl || null,
-            publishedAt: input.publishedAt,
-            deadline: input.deadline || null,
-          },
-          update: {
-            jobId: newJob.id,
-            webpageUrl: input.webpageUrl || null,
-            publishedAt: input.publishedAt,
-            deadline: input.deadline || null,
-          },
-        });
-      }
-
       return { job: newJob, isNew: true, canonicalUrl, canonicalHash };
     };
 
-    if ("$transaction" in dbClient && typeof dbClient.$transaction === "function") {
-      return await dbClient.$transaction(async (tx: Prisma.TransactionClient) => runResolution(tx));
-    }
-    return await runResolution(dbClient);
+    const result =
+      "$transaction" in dbClient && typeof dbClient.$transaction === "function"
+        ? await dbClient.$transaction(async (tx: Prisma.TransactionClient) => runResolution(tx))
+        : await runResolution(dbClient);
+
+    // Upsert JobAdSource outside the transaction so a cross-account unique race on
+    // (source, externalId) never aborts the user's JobAd creation transaction in PostgreSQL.
+    await upsertJobAdSourceSafe(dbClient, result.job.id, input);
+
+    return result;
   } finally {
     release();
   }

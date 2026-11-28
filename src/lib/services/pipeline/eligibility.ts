@@ -103,18 +103,21 @@ export function evaluateEligibility(
     inTerritory = true;
     reasons.push("Matches Remote work policy.");
   } else {
-    // Check municipality / region / city matches
-    const allLocations = [
+    // Check municipality / region / city matches (empty specific list = all of Sweden)
+    const specificLocations = [
       ...(territory.municipalities || []),
       ...(territory.regions || []),
       ...(territory.cities || []),
-      ...(territory.countries || []),
-    ].map((l) => l.toLowerCase());
+    ]
+      .map((l) => l.toLowerCase().trim())
+      .filter(Boolean);
 
-    if (allLocations.length === 0 || locLower.includes("sweden") || locLower.includes("sverige")) {
+    if (specificLocations.length === 0) {
+      inTerritory = true;
+    } else if (locLower.includes("sweden") || locLower.includes("sverige")) {
       inTerritory = true;
     } else {
-      inTerritory = allLocations.some((l) => locLower.includes(l) || text.includes(l));
+      inTerritory = specificLocations.some((l) => locLower.includes(l) || text.includes(l));
     }
   }
 

@@ -174,8 +174,11 @@ vi.mock("../../db", () => {
         ),
       },
       searchTerritory: {
-        findFirst: vi.fn(async () => {
+        findFirst: vi.fn(async ({ where }: { where?: { userAccountId?: string | null } } = {}) => {
           const values = Array.from(store.searchTerritory.values());
+          if (where?.userAccountId !== undefined) {
+            return values.find((st) => st.userAccountId === where.userAccountId) || null;
+          }
           return values[0] || null;
         }),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> & { id?: string } }) => {
@@ -184,6 +187,14 @@ vi.mock("../../db", () => {
           store.searchTerritory.set(id, st as StoreRecord);
           return st;
         }),
+        update: vi.fn(
+          async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+            const st = store.searchTerritory.get(where.id) || {};
+            const updated = { ...st, ...data };
+            store.searchTerritory.set(where.id, updated as StoreRecord);
+            return updated;
+          }
+        ),
       },
       userDocument: {
         findMany: vi.fn(async ({ where }: { where?: { userAccountId?: string | null } } = {}) => {

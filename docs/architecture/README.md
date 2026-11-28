@@ -6,12 +6,13 @@ JobSeekeR uses ADRs to preserve engineering intent, make architectural changes r
 
 ## ADR Index
 
-| ADR                                                                      | Decision                                          | Status                                               |
-| ------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------- |
-| [ADR-001](ADR-001-local-first-architecture.md)                           | Local-First Architecture & Data Privacy           | Superseded for cloud web; retained for local/desktop |
-| [ADR-002](ADR-002-progressive-onboarding-and-confidence-model.md)        | Progressive Onboarding & Confidence Model         | Historical product decision                          |
-| [ADR-003](ADR-003-evidence-based-recommendations-and-settings.md)        | Evidence-Based Recommendations & Settings         | Historical product decision                          |
-| [ADR-004](ADR-004-decoupled-career-search-and-territory-domain-model.md) | Decoupled Career, Search & Territory Domain Model | Approved for v2 architecture                         |
+| ADR                                                                                             | Decision                                                            | Status                                                            |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [ADR-001](ADR-001-local-first-architecture.md)                                                  | Local-First Architecture & Data Privacy                             | Fully superseded & retired — PostgreSQL sole active engine        |
+| [ADR-002](ADR-002-progressive-onboarding-and-confidence-model.md)                               | Progressive Onboarding & Confidence Model                           | Historical product decision                                       |
+| [ADR-003](ADR-003-evidence-based-recommendations-and-settings.md)                               | Evidence-Based Recommendations & Settings                           | Historical product decision                                       |
+| [ADR-004](ADR-004-decoupled-career-search-and-territory-domain-model.md)                        | Decoupled Career, Search & Territory Domain Model                   | Approved for v2 architecture                                      |
+| [ADR-005](ADR-005-dynamic-user-config-career-pivot-and-tenant-isolation.md)                     | Dynamic Per-User Config, Complete Career Pivot & Tenant Isolation   | Implemented on branch — pending integration gate & release review |
 
 ### Production persistence decision
 

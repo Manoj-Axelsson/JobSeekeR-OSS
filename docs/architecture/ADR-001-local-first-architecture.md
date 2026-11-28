@@ -1,6 +1,6 @@
 # ADR 001: Local-First Architecture & Data Privacy
 
-- **Status**: **Superseded for authenticated cloud web deployment; retained for local/desktop architecture**
+- **Status**: **Fully Superseded & Retired — PostgreSQL is the sole supported active database engine**
 - **Original Date**: 2026-08-02
 - **Superseded by**: [ADR-002 — Production Persistence & Dual Account Ownership](../adr/ADR-002-production-persistence-and-account-ownership.md)
 
@@ -22,16 +22,13 @@ The original architecture selected **embedded SQLite** through Prisma for local-
 
 `file:./dev.db`
 
-This remains a valid local-development and desktop architecture option.
+## Architectural Evolution & SQLite Retirement
 
-## Architectural Evolution
+The original SQLite decision was not sufficient for authenticated web deployments or modern integration pipelines. Vercel serverless execution provides ephemeral local filesystems, making an embedded SQLite file unsuitable for durable persistence.
 
-The original SQLite decision was not sufficient for an authenticated serverless web deployment. Vercel serverless execution provides ephemeral local filesystems, so a SQLite file inside the deployed runtime cannot provide durable shared production persistence.
+Following the PostgreSQL cutover, **SQLite has been formally retired from active application execution, development workflows, testing, migration rehearsals, and CI**. PostgreSQL (Neon Serverless PostgreSQL in cloud, and containerized/local PostgreSQL in development/CI) is now the sole supported active database architecture.
 
-The architecture therefore evolved into two explicit deployment modes:
-
-1. **Local / Desktop:** SQLite remains the local-first persistence option.
-2. **Authenticated Cloud Web:** PostgreSQL provides durable persistence, with `UserAccount` ownership boundaries.
+Historical SQLite artifacts (such as `prisma/dev.db`) remain strictly as historical records and are completely decoupled from active runtime, testing, and CI pipelines pending separate governance decisions.
 
 The cloud persistence and ownership model is defined by **ADR-002**.
 

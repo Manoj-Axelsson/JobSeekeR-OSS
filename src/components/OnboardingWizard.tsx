@@ -9,6 +9,35 @@ interface OnboardingWizardProps {
   onComplete: () => void;
   initialName?: string;
   initialHeadline?: string;
+  initialProfile?: {
+    location?: string;
+    languages?: string;
+    targetRoles?: string[];
+    skills?: Record<string, string[]> | string[];
+    qualifications?: string[];
+    minMatchScore?: number;
+    territory?: {
+      regions?: string[];
+      cities?: string[];
+    } | null;
+  } | null;
+}
+
+function parseCommaList(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function extractInitialSkills(skills: Record<string, string[]> | string[] | undefined): string[] {
+  if (!skills) return [];
+  if (Array.isArray(skills)) return skills;
+  return Array.from(new Set(Object.values(skills).flat().filter(Boolean)));
 }
 
 export function OnboardingWizard({
@@ -17,25 +46,41 @@ export function OnboardingWizard({
   onComplete,
   initialName = "",
   initialHeadline = "",
+  initialProfile = null,
 }: OnboardingWizardProps) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState(initialName);
   const [headline, setHeadline] = useState(initialHeadline);
-  const [location, setLocation] = useState("Sweden");
+  const [location, setLocation] = useState(initialProfile?.location || "Sweden");
+  const [languages, setLanguages] = useState(initialProfile?.languages || "");
   const [targetRolesText, setTargetRolesText] = useState(
-    "Fullstack Developer, Systems Engineer, Software Architect, Quality Engineer"
+    (initialProfile?.targetRoles || []).join(", ")
   );
-  const [minMatchScore, setMinMatchScore] = useState(50);
+  const [skillsText, setSkillsText] = useState(
+    extractInitialSkills(initialProfile?.skills).join(", ")
+  );
+  const [qualificationsText, setQualificationsText] = useState(
+    (initialProfile?.qualifications || []).join(", ")
+  );
+  const [citiesText, setCitiesText] = useState(
+    (initialProfile?.territory?.cities || []).join(", ")
+  );
+  const [regionsText, setRegionsText] = useState(
+    (initialProfile?.territory?.regions || []).join(", ")
+  );
+  const [minMatchScore, setMinMatchScore] = useState(initialProfile?.minMatchScore ?? 40);
+  const [resetFeed, setResetFeed] = useState(true);
   const [saving, setSaving] = useState(false);
 
   if (!isOpen) return null;
 
   const handleSaveProfile = async () => {
     setSaving(true);
-    const targetRoles = targetRolesText
-      .split(",")
-      .map((r) => r.trim())
-      .filter(Boolean);
+    const targetRoles = parseCommaList(targetRolesText);
+    const skillsList = parseCommaList(skillsText);
+    const qualificationsList = parseCommaList(qualificationsText);
+    const cities = parseCommaList(citiesText);
+    const regions = parseCommaList(regionsText);
 
     try {
       await fetch("/api/profile", {
@@ -43,10 +88,23 @@ export function OnboardingWizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim() || "Candidate",
-          headline: headline.trim() || "Professional",
-          location,
+          headline: headline.trim(),
+          location: location.trim() || "Sweden",
+          languages: languages.trim(),
           targetRoles,
+          skills: skillsList,
+          qualifications: qualificationsList,
+          prefer: skillsList,
+          territory: {
+            countries: ["SE"],
+            regions,
+            municipalities: cities,
+            cities,
+          },
           minMatchScore,
+          replaceProfile: true,
+          resetFeed,
+          triggerScan: targetRoles.length > 0 || skillsList.length > 0,
         }),
       });
 
@@ -129,21 +187,36 @@ export function OnboardingWizard({
                 type="text"
                 value={headline}
                 onChange={(e) => setHeadline(e.target.value)}
-                placeholder="e.g. Software & Systems Engineer"
+                placeholder="e.g. Scaffolder Planner, Car Mechanic, Systems Developer"
                 className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
-                Location in Sweden
-              </label>
-              <input
-                type="text"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                  Primary Sweden Location
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g. Sweden"
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                  Languages (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={languages}
+                  onChange={(e) => setLanguages(e.target.value)}
+                  placeholder="e.g. Swedish, English"
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             <div className="pt-3 flex justify-end">
@@ -164,8 +237,8 @@ export function OnboardingWizard({
               📄 Document Intelligence &amp; Skill Extraction
             </h3>
             <p className="text-xs text-amber-100/80">
-              Upload your PDF/Word CVs and competence certificates. JobseekeR™ will automatically
-              extract your technical skills into your profile taxonomy.
+              Upload your PDF/Word CVs and competence certificates. JobseekeR™ extracts skills and
+              qualifications dynamically for any profession.
             </p>
 
             <DocumentUploader />
@@ -181,29 +254,83 @@ export function OnboardingWizard({
                 onClick={() => setStep(3)}
                 className="px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-xs uppercase tracking-wider shadow-md transition cursor-pointer"
               >
-                Next: Target Roles &amp; Threshold →
+                Next: Target Roles &amp; Qualifications →
               </button>
             </div>
           </div>
         )}
 
-        {/* Step 3: Target Roles & Threshold */}
+        {/* Step 3: Target Roles, Tools, User Qualifications & Sweden Territory */}
         {step === 3 && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <h3 className="text-lg font-extrabold text-amber-300">
-              🎯 Target Roles &amp; Minimum Match Threshold
+              🎯 Target Roles, Skills, Qualifications &amp; Sweden Territory
             </h3>
 
             <div>
               <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
                 Target Job Titles (comma separated)
               </label>
-              <textarea
+              <input
+                type="text"
                 value={targetRolesText}
                 onChange={(e) => setTargetRolesText(e.target.value)}
-                rows={3}
-                className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                placeholder="e.g. Ställningsbyggare, Ställningsplanerare, Bilmekaniker"
+                className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                Skills, Software &amp; Tools (comma separated)
+              </label>
+              <input
+                type="text"
+                value={skillsText}
+                onChange={(e) => setSkillsText(e.target.value)}
+                placeholder="e.g. ScaffCalc, SolidWorks, Load Calculations, Erection Planning"
+                className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                Your Qualifications, Certificates &amp; Licenses (user-entered only)
+              </label>
+              <input
+                type="text"
+                value={qualificationsText}
+                onChange={(e) => setQualificationsText(e.target.value)}
+                placeholder="Enter only qualifications/licenses you hold (e.g. B-körkort, trade certs)"
+                className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                  Sweden Cities / Municipalities (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={citiesText}
+                  onChange={(e) => setCitiesText(e.target.value)}
+                  placeholder="e.g. Linköping, Norrköping (blank = all Sweden)"
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
+                  Sweden Regions (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={regionsText}
+                  onChange={(e) => setRegionsText(e.target.value)}
+                  placeholder="e.g. Östergötland, Stockholm"
+                  className="w-full bg-slate-950 border border-amber-500/40 rounded-xl px-4 py-2 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             <div>
@@ -215,16 +342,25 @@ export function OnboardingWizard({
               </div>
               <input
                 type="range"
-                min={30}
+                min={20}
                 max={90}
                 step={5}
                 value={minMatchScore}
                 onChange={(e) => setMinMatchScore(Number(e.target.value))}
                 className="w-full accent-amber-400 cursor-pointer"
               />
-              <p className="text-[11px] text-amber-200/70 mt-1">
-                Only job ads matching {minMatchScore}% or higher will appear in your daily feed.
-              </p>
+              <label className="flex items-center gap-2 text-xs text-amber-200/90 mt-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resetFeed}
+                  onChange={(e) => setResetFeed(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>
+                  Clear old unapplied NEW feed items &amp; run a fresh Sweden search on finish (keeps
+                  Saved &amp; Applied)
+                </span>
+              </label>
             </div>
 
             <div className="pt-3 flex justify-between">

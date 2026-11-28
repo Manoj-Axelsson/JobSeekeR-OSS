@@ -6,7 +6,7 @@ import {
   PreferencesConfig,
   TerritoryConfig,
 } from "./pipeline/eligibility";
-import { evaluateCapabilityAndIntent, DualScoreResult } from "./pipeline/scoring";
+import { evaluateCapabilityAndIntent } from "./pipeline/scoring";
 import { assessOpportunity } from "../../intelligence/assessment/evaluator";
 import {
   evaluateHistoryIntelligence,
@@ -163,8 +163,8 @@ export function evaluateJobMatch(
   title: string,
   description: string,
   customProfileSkills: string[] = [],
-  userName: string = "JobseekeR Candidate",
-  userHeadline: string = "Software & Systems Engineer",
+  userName: string = "Candidate",
+  userHeadline: string = "",
   companyName: string = "Employer Posting",
   jobLocation: string = "Sweden",
   searchProfilePreferences?: PreferencesConfig,
@@ -175,21 +175,21 @@ export function evaluateJobMatch(
   // 1. Probabilistic Occupation Classification (SSYK/ISCO metadata)
   const probableOccupations = classifyOccupation(title, description);
 
-  // Default Preferences & Territory if omitted
+  // Neutral Preferences & Sweden Territory if omitted (zero hardcoded profession or city assumptions)
   const prefs: PreferencesConfig = searchProfilePreferences || {
     mustHave: [],
-    prefer: ["React", "TypeScript", "Systems Engineering", "Automation"],
-    niceToHave: ["Docker", "AWS"],
+    prefer: [],
+    niceToHave: [],
     exclude: [],
-    explore: ["Cleantech", "Sustainability"],
-    targetOccupations: [title],
+    explore: [],
+    targetOccupations: [],
   };
 
   const territory: TerritoryConfig = searchTerritoryConfig || {
     countries: ["SE"],
-    regions: ["Östergötland", "Stockholm", "Västra Götaland"],
-    municipalities: ["Linköping", "Norrköping", "Stockholm", "Göteborg", "Skellefteå"],
-    cities: ["Linköping", "Norrköping", "Stockholm", "Göteborg"],
+    regions: [],
+    municipalities: [],
+    cities: [],
     remotePolicy: "ALLOWED",
     discoveryPolicy: "SHOW_SEPARATELY",
   };
@@ -215,15 +215,14 @@ export function evaluateJobMatch(
     prefs.targetOccupations
   );
 
-  // 4. Calculate legacy domain scores for backwards compatibility
-  const matchedSet = new Set<string>(dualScores.matchedSkills);
-  const missingSet = new Set<string>(dualScores.missingSkills);
+  // 4. Calculate observational domain scores strictly for legacy telemetry compatibility
+  const obsMatchedSet = new Set<string>(dualScores.matchedSkills);
 
   const domainScores = {
-    software: calculateDomainScore(text, TAXONOMY.software, matchedSet, missingSet),
-    systems: calculateDomainScore(text, TAXONOMY.systems, matchedSet, missingSet),
-    quality: calculateDomainScore(text, TAXONOMY.quality, matchedSet, missingSet),
-    industrial: calculateDomainScore(text, TAXONOMY.industrial, matchedSet, missingSet),
+    software: calculateDomainScore(text, TAXONOMY.software, obsMatchedSet),
+    systems: calculateDomainScore(text, TAXONOMY.systems, obsMatchedSet),
+    quality: calculateDomainScore(text, TAXONOMY.quality, obsMatchedSet),
+    industrial: calculateDomainScore(text, TAXONOMY.industrial, obsMatchedSet),
   };
 
   // 5. Synthesize 5-Stage Decision Support Engine
@@ -241,8 +240,8 @@ export function evaluateJobMatch(
   };
 
   const candidateProfile = {
-    name: userName || "Anna",
-    targetRoleTitle: userHeadline || "Engineer",
+    name: userName || "Candidate",
+    targetRoleTitle: userHeadline || prefs.targetOccupations[0] || "Candidate",
     superpowers: dualScores.transferableStrengths.slice(0, 3),
     verifiedEvidence: dualScores.matchedSkills.map((s, idx) => ({
       id: `ev-${idx}`,
@@ -252,7 +251,7 @@ export function evaluateJobMatch(
   };
 
   const decisionPreferences = {
-    targetRoles: [title],
+    targetRoles: prefs.targetOccupations.length > 0 ? prefs.targetOccupations : [title],
     preferredLocations: [jobLocation],
     skills: dualScores.matchedSkills,
     workingModelPreference: oppEntity.workingModel,
@@ -294,7 +293,7 @@ export function evaluateJobMatch(
         keyStrengthsToLeadWith: decisionSupport.stage3Positioning.strongestCompetencies.slice(0, 3),
         gapMitigationStrategy:
           decisionSupport.stage3Positioning.transferableHighlight ||
-          "Highlight your technical adaptability and transferable engineering foundations.",
+          "Highlight your verified capabilities and transferable strengths.",
         suggestedBulletPoints: decisionSupport.stage4Coaching.keyInterviewTalkingPoints.slice(0, 3),
       },
     },
@@ -317,6 +316,9 @@ export function evaluateOpportunityAssessment(
     company: string;
     location: string;
     description: string;
+    requiredSkills?: string[];
+    preferredSkills?: string[];
+    occupationLabel?: string;
   },
   candidateProfile?: {
     name?: string;
@@ -325,32 +327,86 @@ export function evaluateOpportunityAssessment(
     citizenships?: string[];
     languages?: string[];
     skills?: string[];
+    qualifications?: string[];
     targetRoles?: string[];
     preferredLocations?: string[];
+    targetIndustries?: string[];
     workingModelPreference?: "REMOTE" | "HYBRID" | "ON_SITE";
+    preferences?: PreferencesConfig;
+    territory?: TerritoryConfig;
   },
   history: ApplicationRecord[] = []
 ): MatchResult {
   const useNewEngine = process.env.USE_NEW_ASSESSMENT_ENGINE === "true";
   const profileInput = candidateProfile || {};
 
+  const combinedSkills = Array.from(
+    new Set([
+      ...(profileInput.skills || []),
+      ...(profileInput.qualifications || []),
+    ])
+  );
+
   // Observational Legacy Shadow Mode Execution
   const legacyResult = evaluateJobMatch(
     jobAd.title,
     jobAd.description,
-    profileInput.skills || [],
-    profileInput.name || "JobseekeR Candidate",
-    profileInput.headline || "Software & Systems Engineer",
+    combinedSkills,
+    profileInput.name || "Candidate",
+    profileInput.headline || "",
     jobAd.company,
-    jobAd.location
+    jobAd.location,
+    profileInput.preferences,
+    profileInput.territory
   );
+
+  // Incorporate JobTech structured skill labels dynamically into legacy matched/missing skills when present
+  if (
+    !useNewEngine &&
+    ((jobAd.requiredSkills && jobAd.requiredSkills.length > 0) ||
+      (jobAd.preferredSkills && jobAd.preferredSkills.length > 0))
+  ) {
+    const candidateLower = new Set(combinedSkills.map((s) => s.toLowerCase()));
+    const adSkills = Array.from(
+      new Set([...(jobAd.requiredSkills || []), ...(jobAd.preferredSkills || [])])
+    );
+    const structuredMatches: string[] = [];
+    const structuredMissing: string[] = [];
+    for (const s of adSkills) {
+      const sLower = s.toLowerCase();
+      if (
+        candidateLower.has(sLower) ||
+        Array.from(candidateLower).some((c) => c.includes(sLower) || sLower.includes(c))
+      ) {
+        structuredMatches.push(s);
+      } else {
+        structuredMissing.push(s);
+      }
+    }
+    if (structuredMatches.length > 0) {
+      legacyResult.matchedSkills = Array.from(
+        new Set([...legacyResult.matchedSkills, ...structuredMatches])
+      );
+      const boost = Math.min(20, structuredMatches.length * 8);
+      legacyResult.capabilityScore = Math.min(100, legacyResult.capabilityScore + boost);
+      legacyResult.matchScore = Math.min(
+        100,
+        Math.round(legacyResult.capabilityScore * 0.55 + legacyResult.intentScore * 0.45)
+      );
+    }
+    if (structuredMissing.length > 0) {
+      legacyResult.missingSkills = Array.from(
+        new Set([...legacyResult.missingSkills, ...structuredMissing])
+      ).slice(0, 8);
+    }
+  }
 
   const useNonNumerical =
     process.env.USE_NON_NUMERICAL_ASSESSMENT_ENGINE === "true" ||
     process.env.SHADOW_MODE_NON_NUMERICAL === "true";
 
   if (!useNewEngine && !useNonNumerical) {
-    // Kill Switch Active -> Fall back 100% to legacy result
+    // Kill Switch Active -> Fall back 100% to configured matcher result
     return legacyResult;
   }
 
@@ -376,9 +432,9 @@ export function evaluateOpportunityAssessment(
         company: jobAd.company,
         location: jobAd.location,
         description: jobAd.description,
-        requirements: profileInput.skills || [],
+        requirements: combinedSkills,
       },
-      { skills: profileInput.skills }
+      { skills: combinedSkills }
     );
 
     return {
@@ -400,14 +456,47 @@ export function evaluateOpportunityAssessment(
     jobAd.location
   );
 
+  const resolvedTerritoryLocations = Array.from(
+    new Set([
+      ...(profileInput.preferredLocations || []),
+      ...(profileInput.territory?.cities || []),
+      ...(profileInput.territory?.municipalities || []),
+      ...(profileInput.territory?.regions || []),
+    ])
+  );
+
+  const assessmentProfile = {
+    name: profileInput.name,
+    headline: profileInput.headline,
+    citizenship: profileInput.citizenship,
+    citizenships: profileInput.citizenships,
+    languages: profileInput.languages,
+    skills: profileInput.skills,
+    qualifications: profileInput.qualifications,
+    targetRoles:
+      profileInput.targetRoles && profileInput.targetRoles.length > 0
+        ? profileInput.targetRoles
+        : profileInput.preferences?.targetOccupations,
+    preferredLocations:
+      resolvedTerritoryLocations.length > 0 ? resolvedTerritoryLocations : ["Sweden"],
+    preferredKeywords: profileInput.preferences?.prefer,
+    mustHaveKeywords: profileInput.preferences?.mustHave,
+    niceToHaveKeywords: profileInput.preferences?.niceToHave,
+    excludedKeywords: profileInput.preferences?.exclude,
+    targetIndustries: profileInput.targetIndustries,
+    workingModelPreference: profileInput.workingModelPreference,
+  };
+
   const assessment = assessOpportunity(
     {
       title: jobAd.title,
       description: jobAd.description,
       location: jobAd.location,
       company: jobAd.company,
+      requiredSkills: jobAd.requiredSkills,
+      preferredSkills: jobAd.preferredSkills,
     },
-    profileInput
+    assessmentProfile
   );
 
   const historyResult = evaluateHistoryIntelligence(jobAd, history);
@@ -429,7 +518,11 @@ export function evaluateOpportunityAssessment(
       seniority: "Mid",
       coreWorkDescription: jobAd.title,
       requirements: reqs,
-      technologies: { required: assessment.match.matchedRequirements, preferred: [], desired: [] },
+      technologies: {
+        required: jobAd.requiredSkills || assessment.match.matchedRequirements,
+        preferred: jobAd.preferredSkills || [],
+        desired: [],
+      },
       languages: { required: [], preferred: [] },
       citizenshipRequirements: { required: [], preferred: [] },
       experience: { level: "Mid" },
@@ -440,6 +533,10 @@ export function evaluateOpportunityAssessment(
     {
       ...assessment,
       recommendation: { ...assessment.recommendation, type: effectiveRecommendation },
+    },
+    {
+      targetIndustries: profileInput.targetIndustries,
+      occupationLabel: jobAd.occupationLabel,
     }
   );
 
@@ -447,7 +544,7 @@ export function evaluateOpportunityAssessment(
     effectiveRecommendation === "PRIMARY"
       ? generateCandidatePositioning(
           jobAd,
-          createCandidateEvidenceModel(profileInput),
+          createCandidateEvidenceModel(assessmentProfile),
           assessment,
           enrichment
         )
@@ -470,7 +567,7 @@ export function evaluateOpportunityAssessment(
         targetCitizenship: "SE",
       },
       {
-        preferredLocations: profileInput.preferredLocations,
+        preferredLocations: assessmentProfile.preferredLocations,
         workingModelPreference: profileInput.workingModelPreference,
         languages: profileInput.languages,
         citizenship: profileInput.citizenship,
@@ -484,10 +581,10 @@ export function evaluateOpportunityAssessment(
         company: jobAd.company,
         location: jobAd.location,
         description: jobAd.description,
-        requirements: profileInput.skills || [],
+        requirements: combinedSkills,
       },
       {
-        skills: profileInput.skills,
+        skills: combinedSkills,
       }
     );
 
@@ -505,7 +602,12 @@ export function evaluateOpportunityAssessment(
     capabilityScore: assessment.match.score,
     intentScore: assessment.intent.score,
     feedType: effectiveRecommendation === "PRIMARY" ? "PRIMARY" : "DISCOVERY",
-    eligibilityStatus: assessment.eligibility.status === "ELIGIBLE" ? "ELIGIBLE" : "INELIGIBLE",
+    eligibilityStatus:
+      assessment.eligibility.status === "ELIGIBLE"
+        ? "ELIGIBLE"
+        : assessment.eligibility.status === "DISCARDED"
+          ? "DISCARDED"
+          : "INELIGIBLE",
     probableOccupations: legacyResult.probableOccupations,
     matchedSkills: assessment.match.matchedRequirements,
     missingSkills: assessment.match.missingRequirements,
@@ -516,13 +618,14 @@ export function evaluateOpportunityAssessment(
       whatLacking:
         assessment.match.missingRequirements.length > 0
           ? assessment.match.missingRequirements
-          : ["No critical technical gaps identified."],
+          : ["No critical capability gaps identified."],
       coverLetterPitch: {
         openingHook:
-          positioning?.coverLetterHook.theme || "Software & Systems Engineering excellence.",
+          positioning?.coverLetterHook.theme ||
+          `Aligning verified capabilities with ${jobAd.title}.`,
         keyStrengthsToLeadWith: positioning?.strongestEvidence.map((e) => e.competency) || [],
         gapMitigationStrategy:
-          positioning?.howToAddressConcern || "Highlight technical adaptability.",
+          positioning?.howToAddressConcern || "Highlight relevant skills and adaptability.",
         suggestedBulletPoints: positioning?.cvPointsToEmphasize || [],
       },
     },
@@ -540,8 +643,7 @@ export function evaluateOpportunityAssessment(
 function calculateDomainScore(
   text: string,
   keywords: string[],
-  matchedSet: Set<string>,
-  missingSet: Set<string>
+  matchedSet: Set<string>
 ): number {
   let count = 0;
   for (const kw of keywords) {

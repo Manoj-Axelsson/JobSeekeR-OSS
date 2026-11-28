@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import crypto from "node:crypto";
 import { validateTestDatabaseUrl } from "../testDatabaseSecurity";
+import { applyUserConfiguration } from "../profilePivot";
 
 const isIntegrationMode = process.env.JOBSEEKER_TEST_MODE === "integration";
 const rawTestDbUrl = process.env.TEST_DATABASE_URL;
@@ -309,6 +310,184 @@ describe.runIf(isIntegrationMode)(
               where: { id: rehearsalUserId },
             })
             .catch(() => {});
+        }
+      }
+    });
+
+    it("5. SearchTerritory Ownership, SearchProfile isActive & Transactional Career Pivot Isolation (Unmocked PostgreSQL)", async () => {
+      const test5RunId = crypto.randomUUID().slice(0, 8);
+      let userAId: string | undefined;
+      let userBId: string | undefined;
+
+      try {
+        const userA = await db.userAccount.create({
+          data: {
+            email: `pg_pivot_a_${test5RunId}@test.com`,
+            name: "Pivot User A",
+            passwordHash: "synthetic_non_secret_hash_a",
+          },
+        });
+        const userB = await db.userAccount.create({
+          data: {
+            email: `pg_pivot_b_${test5RunId}@test.com`,
+            name: "Pivot User B",
+            passwordHash: "synthetic_non_secret_hash_b",
+          },
+        });
+        userAId = userA.id;
+        userBId = userB.id;
+
+        // Seed User A with an unapplied NEW job, a SAVED job, and an APPLIED job + Application
+        const aNew = await db.jobAd.create({
+          data: {
+            userAccountId: userA.id,
+            externalId: `pg_pivot_a_new_${test5RunId}`,
+            title: "Old Developer Job",
+            company: "OldDev AB",
+            location: "Stockholm",
+            description: "Legacy role before pivot",
+            publishedAt: new Date(),
+            matchScore: 70,
+            matchedSkills: "[]",
+            missingSkills: "[]",
+            domainScores: "{}",
+            status: "NEW",
+          },
+        });
+        const aSaved = await db.jobAd.create({
+          data: {
+            userAccountId: userA.id,
+            externalId: `pg_pivot_a_saved_${test5RunId}`,
+            title: "Saved Reference Role",
+            company: "Saved AB",
+            location: "Stockholm",
+            description: "Preserved across pivot",
+            publishedAt: new Date(),
+            matchScore: 80,
+            matchedSkills: "[]",
+            missingSkills: "[]",
+            domainScores: "{}",
+            status: "SAVED",
+          },
+        });
+        const aApplied = await db.jobAd.create({
+          data: {
+            userAccountId: userA.id,
+            externalId: `pg_pivot_a_applied_${test5RunId}`,
+            title: "Applied History Role",
+            company: "History AB",
+            location: "Stockholm",
+            description: "Applied role preserved",
+            publishedAt: new Date(),
+            matchScore: 85,
+            matchedSkills: "[]",
+            missingSkills: "[]",
+            domainScores: "{}",
+            status: "APPLIED",
+          },
+        });
+        await db.application.create({
+          data: {
+            userAccountId: userA.id,
+            jobId: aApplied.id,
+            status: "APPLIED",
+            resumeVersion: "Primary CV",
+            monthlyTag: "2026-11",
+          },
+        });
+
+        // Seed User B with an unapplied NEW job that MUST NOT be affected by User A's pivot
+        const bNew = await db.jobAd.create({
+          data: {
+            userAccountId: userB.id,
+            externalId: `pg_pivot_b_new_${test5RunId}`,
+            title: "Bilmekaniker",
+            company: "Skåne Verkstad AB",
+            location: "Malmö",
+            description: "User B active job",
+            publishedAt: new Date(),
+            matchScore: 75,
+            matchedSkills: "[]",
+            missingSkills: "[]",
+            domainScores: "{}",
+            status: "NEW",
+          },
+        });
+
+        const pivotSummary = await applyUserConfiguration(db, userA.id, {
+          schemaVersion: "1.0",
+          pivotMode: "REPLACE",
+          clearUnappliedFeed: true,
+          triggerScan: false,
+          careerProfile: {
+            name: "Pivot User A",
+            headline: "Scaffolder Planner",
+            summary: "Load calculations and erection planning",
+            skills: ["ScaffCalc", "SolidWorks"],
+            qualifications: ["B-körkort"],
+            currentRoles: ["Ställningsplanerare"],
+            languages: ["Swedish", "English"],
+          },
+          searchProfiles: [
+            {
+              name: "Scaffolding Track",
+              isPrimary: true,
+              targetOccupations: ["Ställningsplanerare", "Ställningsbyggare"],
+              prefer: ["ScaffCalc", "SolidWorks"],
+              minMatchScore: 35,
+            },
+          ],
+          territory: {
+            name: "Sweden Territory",
+            countries: ["SE"],
+            regions: ["Östergötland"],
+            municipalities: ["Linköping"],
+            cities: ["Linköping"],
+            maxCommuteMinutes: 60,
+            commuteMode: "PUBLIC_TRANSIT",
+            remotePolicy: "NO_REMOTE",
+            discoveryPolicy: "SHOW_SEPARATELY",
+          },
+        });
+
+        expect(pivotSummary.clearedNewJobsCount).toBe(1);
+
+        const remainingA = await db.jobAd.findMany({ where: { userAccountId: userA.id } });
+        expect(remainingA.map((j) => j.id).sort()).toEqual([aSaved.id, aApplied.id].sort());
+        expect(remainingA.some((j) => j.id === aNew.id)).toBe(false);
+
+        const remainingB = await db.jobAd.findMany({ where: { userAccountId: userB.id } });
+        expect(remainingB.map((j) => j.id)).toEqual([bNew.id]);
+
+        const territoryA = await db.searchTerritory.findFirst({
+          where: { userAccountId: userA.id },
+        });
+        expect(territoryA?.userAccountId).toBe(userA.id);
+        expect(JSON.parse(territoryA?.cities || "[]")).toEqual(["Linköping"]);
+
+        const activeProfilesA = await db.searchProfile.findMany({
+          where: { userAccountId: userA.id, isActive: true },
+        });
+        expect(activeProfilesA).toHaveLength(1);
+        expect(activeProfilesA[0].territoryId).toBe(territoryA?.id);
+      } finally {
+        const ids = [userAId, userBId].filter((id): id is string => Boolean(id));
+        if (ids.length > 0) {
+          await db.application.deleteMany({ where: { userAccountId: { in: ids } } }).catch(() => {});
+          await db.jobAd.deleteMany({ where: { userAccountId: { in: ids } } }).catch(() => {});
+          await db.searchProfile
+            .deleteMany({ where: { userAccountId: { in: ids } } })
+            .catch(() => {});
+          await db.searchTerritory
+            .deleteMany({ where: { userAccountId: { in: ids } } })
+            .catch(() => {});
+          await db.careerProfile
+            .deleteMany({ where: { userAccountId: { in: ids } } })
+            .catch(() => {});
+          await db.userProfile
+            .deleteMany({ where: { userAccountId: { in: ids } } })
+            .catch(() => {});
+          await db.userAccount.deleteMany({ where: { id: { in: ids } } }).catch(() => {});
         }
       }
     });

@@ -111,30 +111,28 @@ export function evaluateMatch(
   }
 
   // 5. Domain / Context Alignment (10%)
-  // Software, Systems, Quality, Industrial domain fit
+  // Evaluated dynamically from candidate's configured roles, industries, headline, and capabilities
   let domainAlignment = 70;
   const textLower = `${jobReqs.title} ${jobReqs.coreWorkDescription}`.toLowerCase();
-  const softwareFit =
-    textLower.includes("software") ||
-    textLower.includes("fullstack") ||
-    textLower.includes("web") ||
-    textLower.includes("developer");
-  const systemsFit =
-    textLower.includes("system") ||
-    textLower.includes("requirement") ||
-    textLower.includes("architecture");
-  const industrialFit =
-    textLower.includes("manufacturing") ||
-    textLower.includes("production") ||
-    textLower.includes("quality") ||
-    textLower.includes("automation");
+  const domainTokens = Array.from(
+    new Set(
+      [
+        ...candidate.targetIndustries,
+        ...candidate.targetRoles,
+        ...(candidate.headline ? candidate.headline.split(/[\s,/&\-]+/) : []),
+      ]
+        .map((t) => t.toLowerCase().trim())
+        .filter((t) => t.length >= 3)
+    )
+  );
+  const domainHits = domainTokens.filter((tok) => textLower.includes(tok)).length;
 
-  if (softwareFit && systemsFit) {
+  if (domainHits >= 2 || matchedRequirements.length >= 3) {
     domainAlignment = 95;
     evidenceRationale.push(
-      "Dual Software + Systems domain alignment matches candidate background."
+      "Strong domain and role context alignment with candidate profile."
     );
-  } else if (softwareFit || systemsFit || industrialFit) {
+  } else if (domainHits >= 1 || matchedRequirements.length >= 1) {
     domainAlignment = 85;
   }
 

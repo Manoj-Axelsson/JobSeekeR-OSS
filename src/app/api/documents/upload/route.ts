@@ -15,34 +15,60 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
     const fileType = (formData.get("fileType") as string) || "CV";
+    const mode = (formData.get("mode") as string) === "replace" ? "replace" : "append";
+    const customKeywordsRaw = (formData.get("knownKeywords") as string) || "";
 
     if (!file) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const parsedDoc = await parseAndSaveDocument(
-      file.name,
-      buffer,
-      fileType as "CV" | "CERTIFICATE" | "COVER_LETTER",
-      user.id
-    );
-
-    // 1. Merge newly extracted skills into the authenticated user's V2 CareerProfile
     const careerProfile = await db.careerProfile.findFirst({
       where: { userAccountId: user.id },
     });
 
+    let existingSkills: string[] = [];
+    let existingQualifications: string[] = [];
+    if (careerProfile?.skills) {
+      try {
+        existingSkills = JSON.parse(careerProfile.skills || "[]");
+      } catch {}
+    }
+    if (careerProfile?.qualifications) {
+      try {
+        existingQualifications = JSON.parse(careerProfile.qualifications || "[]");
+      } catch {}
+    }
+    const extraKeywords = customKeywordsRaw
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const parsedDoc = await parseAndSaveDocument(
+      file.name,
+      buffer,
+      fileType as "CV" | "CERTIFICATE" | "COVER_LETTER" | "PIVOT_CV",
+      user.id,
+      {
+        knownKeywords: Array.from(
+          new Set([...existingSkills, ...existingQualifications, ...extraKeywords])
+        ),
+      }
+    );
+
+    // 1. Merge or replace extracted skills in the authenticated user's V2 CareerProfile
     if (careerProfile) {
-      const existingSkills: string[] = JSON.parse(careerProfile.skills || "[]");
-      const updatedSkills = Array.from(new Set([...existingSkills, ...parsedDoc.extractedSkills]));
+      const updatedSkills =
+        mode === "replace"
+          ? parsedDoc.extractedSkills
+          : Array.from(new Set([...existingSkills, ...parsedDoc.extractedSkills]));
       await db.careerProfile.update({
         where: { id: careerProfile.id },
         data: { skills: JSON.stringify(updatedSkills) },
       });
     }
 
-    // 2. Also merge into the account-scoped userProfile for UI compatibility
+    // 2. Sync into the account-scoped userProfile for UI compatibility
     const existingProfile = await db.userProfile.findFirst({
       where: { userAccountId: user.id },
     });
@@ -50,14 +76,20 @@ export async function POST(req: NextRequest) {
       const currentSkillsObj = JSON.parse(existingProfile.skills || "{}");
       const currentCustomList: string[] = currentSkillsObj.custom || [];
 
-      currentSkillsObj.custom = Array.from(
-        new Set([...currentCustomList, ...parsedDoc.extractedSkills])
-      );
-
-      await db.userProfile.update({
-        where: { id: existingProfile.id },
-        data: { skills: JSON.stringify(currentSkillsObj) },
-      });
+      if (mode === "replace") {
+        await db.userProfile.update({
+          where: { id: existingProfile.id },
+          data: { skills: JSON.stringify({ custom: parsedDoc.extractedSkills }) },
+        });
+      } else {
+        currentSkillsObj.custom = Array.from(
+          new Set([...currentCustomList, ...parsedDoc.extractedSkills])
+        );
+        await db.userProfile.update({
+          where: { id: existingProfile.id },
+          data: { skills: JSON.stringify(currentSkillsObj) },
+        });
+      }
     }
 
     return NextResponse.json({

@@ -137,7 +137,8 @@ describe("Scraper Cron Route Authorization and Handlers (/api/cron/scrape)", () 
       const data = await res.json();
       expect(data.success).toBe(true);
       expect(getAuthenticatedUser).toHaveBeenCalledWith(req);
-      expect(ensureV2ProfilesExist).toHaveBeenCalled();
+      expect(ensureV2ProfilesExist).toHaveBeenCalledWith("usr_123");
+      expect(fetchSwedishJobs).not.toHaveBeenCalled();
     });
 
     it("rejects marker-only manual trigger with HTTP 401 when no session cookie is provided", async () => {

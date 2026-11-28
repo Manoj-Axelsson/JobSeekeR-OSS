@@ -187,5 +187,59 @@ describe("Pure Canonical Identity Primitives (Strategy 4)", () => {
       await Promise.all(promises);
       expect(getActiveLockCount()).toBe(0);
     });
+
+    it("runs JobAdSource upsert outside $transaction so a cross-account unique race never aborts JobAd creation", async () => {
+      let txJobAdSourceCalled = false;
+      let outerJobAdSourceUpsertCalled = false;
+
+      const txClient = {
+        jobAd: {
+          findFirst: async () => null,
+          create: async (args: { data: Record<string, unknown> }) => ({
+            id: "job_user_b_1",
+            ...args.data,
+          }),
+        },
+        jobAdSource: {
+          findUnique: async () => {
+            txJobAdSourceCalled = true;
+            return null;
+          },
+          upsert: async () => {
+            txJobAdSourceCalled = true;
+            throw new Error("Should not run inside tx");
+          },
+        },
+      };
+
+      const outerClient = {
+        $transaction: async (cb: (tx: typeof txClient) => Promise<unknown>) => cb(txClient),
+        jobAdSource: {
+          findUnique: async () => null,
+          upsert: async () => {
+            outerJobAdSourceUpsertCalled = true;
+            const uniqueErr = new Error("Unique constraint failed on the fields: (`source`,`externalId`)");
+            throw uniqueErr;
+          },
+        },
+      };
+
+      const res = await resolveCanonicalJob(outerClient as unknown as IdentityResolutionDbClient, {
+        externalId: "shared_ext_race_1",
+        title: "Ställningsplanerare",
+        company: "Race Test AB",
+        location: "Stockholm",
+        description: "Concurrent multi-user scrape provenance isolation",
+        source: "JobTech Platsbanken",
+        publishedAt: new Date(),
+        userAccountId: "user_b",
+      });
+
+      expect(txJobAdSourceCalled).toBe(false);
+      expect(outerJobAdSourceUpsertCalled).toBe(true);
+      expect(res.job.id).toBe("job_user_b_1");
+      expect(res.isNew).toBe(true);
+      expect(getActiveLockCount()).toBe(0);
+    });
   });
 });
