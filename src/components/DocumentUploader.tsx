@@ -1,6 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+interface UploadedDocumentSummary {
+  id: string;
+  filename: string;
+  fileType: string;
+  extractedSkills: string[];
+  uploadedAt: string;
+}
 
 interface DocumentUploaderProps {
   onUploadSuccess?: () => void;
@@ -9,9 +17,47 @@ interface DocumentUploaderProps {
 export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
   const [file, setFile] = useState<File | null>(null);
   const [fileType, setFileType] = useState<"CV" | "CERTIFICATE" | "COVER_LETTER">("CV");
+  const [uploadMode, setUploadMode] = useState<"append" | "replace">("append");
+  const [customKeywords, setCustomKeywords] = useState("");
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [extractedSkills, setExtractedSkills] = useState<string[]>([]);
+  const [documents, setDocuments] = useState<UploadedDocumentSummary[]>([]);
+
+  const loadDocuments = async () => {
+    try {
+      const res = await fetch("/api/documents/upload");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setDocuments(data);
+        }
+      }
+    } catch {
+      // ignore initial load error if unauthenticated
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    async function initDocuments() {
+      try {
+        const res = await fetch("/api/documents/upload");
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setDocuments(data);
+          }
+        }
+      } catch {
+        // ignore initial load error if unauthenticated
+      }
+    }
+    void initDocuments();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,6 +69,10 @@ export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("fileType", fileType);
+    formData.append("mode", uploadMode);
+    if (customKeywords.trim()) {
+      formData.append("knownKeywords", customKeywords.trim());
+    }
 
     try {
       const res = await fetch("/api/documents/upload", {
@@ -39,13 +89,28 @@ export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
       setMessage({ type: "success", text: `Successfully parsed ${data.document.filename}!` });
       setExtractedSkills(data.document.extractedSkills || []);
       setFile(null);
+      await loadDocuments();
 
       if (onUploadSuccess) onUploadSuccess();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "";
-      setMessage({ type: "error", text: message || "Failed to upload document" });
+      const errMessage = err instanceof Error ? err.message : "";
+      setMessage({ type: "error", text: errMessage || "Failed to upload document" });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleDeleteDocument = async (id: string) => {
+    try {
+      const res = await fetch(`/api/documents/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setDocuments((prev) => prev.filter((doc) => doc.id !== id));
+        if (onUploadSuccess) onUploadSuccess();
+      }
+    } catch (err) {
+      console.error("Failed to delete document:", err);
     }
   };
 
@@ -56,16 +121,16 @@ export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
           📄
         </div>
         <div>
-          <h3 className="text-lg font-bold text-slate-100">Upload CV & Certificates</h3>
+          <h3 className="text-lg font-bold text-slate-100">Upload CV &amp; Certificates</h3>
           <p className="text-xs text-slate-400">
-            PDF or Text documents for skill extraction & AI match enhancement
+            Domain-agnostic PDF or Text parsing for any profession, software tools, and licenses
           </p>
         </div>
       </div>
 
       <form onSubmit={handleUpload} className="space-y-4">
-        <div className="flex gap-3">
-          <label className="flex-1 cursor-pointer">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="cursor-pointer">
             <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
               Document Type
             </span>
@@ -85,6 +150,33 @@ export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
               <option value="COVER_LETTER">Cover Letter / Pitch</option>
             </select>
           </label>
+
+          <label className="cursor-pointer">
+            <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
+              Profile Skill Update Mode
+            </span>
+            <select
+              value={uploadMode}
+              onChange={(e) => setUploadMode(e.target.value === "replace" ? "replace" : "append")}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500"
+            >
+              <option value="append">Append to existing skills</option>
+              <option value="replace">Replace existing profile skills (Career Pivot)</option>
+            </select>
+          </label>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
+            Additional Tools / Qualifications to Detect (Optional, comma-separated)
+          </label>
+          <input
+            type="text"
+            value={customKeywords}
+            onChange={(e) => setCustomKeywords(e.target.value)}
+            placeholder="e.g. ScaffCalc, SolidWorks, Ställningsutbildning, B-körkort"
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+          />
         </div>
 
         <div>
@@ -133,6 +225,41 @@ export function DocumentUploader({ onUploadSuccess }: DocumentUploaderProps) {
               >
                 {skill}
               </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {documents.length > 0 && (
+        <div className="mt-4 pt-4 border-t border-slate-800 space-y-2">
+          <span className="text-xs font-semibold text-slate-400 block">
+            Account Documents ({documents.length}):
+          </span>
+          <div className="space-y-1.5">
+            {documents.map((doc) => (
+              <div
+                key={doc.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-200 truncate">
+                    {doc.filename}{" "}
+                    <span className="text-[10px] text-indigo-300 ml-1">({doc.fileType})</span>
+                  </p>
+                  {doc.extractedSkills.length > 0 && (
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {doc.extractedSkills.join(", ")}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteDocument(doc.id)}
+                  className="px-2 py-1 rounded-lg bg-red-950/70 hover:bg-red-900 text-red-300 border border-red-500/30 text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
             ))}
           </div>
         </div>

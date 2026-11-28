@@ -68,8 +68,8 @@ export default function Dashboard() {
   const [selectedProfileId, setSelectedProfileId] = useState<string>("ALL");
 
   // Profile states
-  const [minScore, setMinScore] = useState(45);
-  const [profileName, setProfileName] = useState("JobseekeR Candidate");
+  const [minScore, setMinScore] = useState(40);
+  const [profileName, setProfileName] = useState("Candidate");
 
   // Handle Theme switching
   useEffect(() => {
@@ -152,11 +152,12 @@ export default function Dashboard() {
         const profData = await profRes.json();
         setUserProfile(profData);
         if (profData.name) setProfileName(profData.name);
-        if (profData.minMatchScore) setMinScore(profData.minMatchScore);
+        if (typeof profData.minMatchScore === "number") setMinScore(profData.minMatchScore);
         if (Array.isArray(profData.excludedCompanies))
           setExcludedCompanies(profData.excludedCompanies);
-        if (profData.searchProfiles && Array.isArray(profData.searchProfiles)) {
-          setSearchProfilesList(profData.searchProfiles);
+        const resolvedSearchProfiles = profData.v2?.searchProfiles || profData.searchProfiles;
+        if (Array.isArray(resolvedSearchProfiles)) {
+          setSearchProfilesList(resolvedSearchProfiles);
         }
       }
 
@@ -334,8 +335,9 @@ export default function Dashboard() {
           isOpen={showOnboarding}
           onClose={() => setShowOnboarding(false)}
           onComplete={fetchData}
-          initialName={currentUser?.name || (profileName !== "JobseekeR Candidate" ? profileName : "")}
+          initialName={currentUser?.name || (profileName !== "Candidate" ? profileName : "")}
           initialHeadline={userProfile?.headline || ""}
+          initialProfile={userProfile}
         />
 
         <UserGuideModal
@@ -523,12 +525,15 @@ export default function Dashboard() {
                 {/* TAB 3: COMPETENCE PROFILE */}
                 {activeTab === "profile" && (
                   <CompetenceProfileTab
+                    key={`${userProfile?.updatedAt || ""}-${userProfile?.headline || ""}-${(userProfile?.qualifications || []).join("|")}`}
                     profileName={profileName}
                     minScore={minScore}
                     onMinScoreChange={setMinScore}
                     excludedCompanies={excludedCompanies}
                     onToggleCompanyExclusion={handleToggleCompanyExclusion}
                     onOpenOnboarding={() => setShowOnboarding(true)}
+                    userProfile={userProfile}
+                    onProfileUpdated={fetchData}
                     isDark={isDark}
                   />
                 )}
